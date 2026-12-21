@@ -1,0 +1,574 @@
+import { eq } from 'drizzle-orm';
+import { getDb, type DbClient } from '@/db';
+import {
+  briefItems,
+  briefVersions,
+  clarificationLinks,
+  clarificationQuestions,
+  projects,
+  tasks,
+  type BriefSnapshot,
+} from '@/db/schema';
+import { newClarificationToken, newId } from '@/lib/ids';
+
+function locateQuote(
+  rawMessage: string,
+  quote: string,
+): { verbatimQuote: string; quoteStart: number; quoteEnd: number } {
+  const start = rawMessage.indexOf(quote);
+  if (start === -1) {
+    return { verbatimQuote: quote, quoteStart: 0, quoteEnd: 0 };
+  }
+  return {
+    verbatimQuote: quote,
+    quoteStart: start,
+    quoteEnd: start + quote.length,
+  };
+}
+
+/**
+ * Populates a demo workspace with 3 realistic client projects covering every
+ * state in the BriefReady workflow:
+ * 1) High-Risk Vague Brief
+ * 2) Waiting on Client Reply (live /q/<token> link ready to test)
+ * 3) Ready to Build (confirmed scope + tasks + v1->v2 diff)
+ */
+export async function seedDemoWorkspaceProjects(
+  workspaceId: string,
+  executor?: DbClient,
+): Promise<void> {
+  const db = executor ?? getDb();
+
+  await db.transaction(async (tx) => {
+    await tx.delete(projects).where(eq(projects.workspaceId, workspaceId));
+
+    const now = new Date();
+    const daysFromNow = (d: number) =>
+      new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
+
+    // -----------------------------------------------------------------------
+    // Project 1: High-Risk Vague Brief
+    // -----------------------------------------------------------------------
+    const p1Id = newId();
+    const p1Raw =
+      'Hey! Need a modern responsive website with client login, admin dashboard, and Stripe payment integration built ASAP. Budget is tight (~$400) so let us launch by this Friday. We will figure out the logo and page copy later.';
+
+    await tx.insert(projects).values({
+      id: p1Id,
+      workspaceId,
+      title: 'Modern Business Site + Payments',
+      clientName: 'Aarav Mehta (Northstar Retail)',
+      sourceChannel: 'demo',
+      rawMessage: p1Raw,
+      triageStatus: 'needs_reply',
+      riskLevel: 'high',
+      priorityScore: 94,
+      summary:
+        'Client wants a responsive web app with authentication, admin dashboard, and Stripe billing, but core scope, copy ownership, and timeline feasibility remain unresolved.',
+      deadlineText: 'Unclear ("ASAP" / "by this Friday")',
+      budgetText: '~$400 (conflicts with full-stack scope)',
+      estimatedHoursMin: 28,
+      estimatedHoursMax: 40,
+      isCommitted: false,
+      currentVersion: 1,
+      lastAnalyzedAt: now,
+    });
+
+    const p1Items = [
+      {
+        id: newId(),
+        projectId: p1Id,
+        category: 'deliverable',
+        fieldKey: 'auth_and_dashboard',
+        label: 'Client Login & Admin Dashboard',
+        value: 'Client login + admin dashboard requested',
+        status: 'confirmed' as const,
+        ...locateQuote(p1Raw, 'client login, admin dashboard'),
+        sortOrder: 1,
+      },
+      {
+        id: newId(),
+        projectId: p1Id,
+        category: 'deliverable',
+        fieldKey: 'payments',
+        label: 'Stripe Payment Integration',
+        value: 'Stripe payment integration',
+        status: 'confirmed' as const,
+        ...locateQuote(p1Raw, 'Stripe payment integration'),
+        sortOrder: 2,
+      },
+      {
+        id: newId(),
+        projectId: p1Id,
+        category: 'vague_term',
+        fieldKey: 'deadline',
+        label: 'Launch Deadline',
+        value: 'To be confirmed (vague urgency: ASAP / this Friday)',
+        status: 'unclear' as const,
+        ...locateQuote(p1Raw, 'built ASAP'),
+        sortOrder: 3,
+      },
+      {
+        id: newId(),
+        projectId: p1Id,
+        category: 'contradiction',
+        fieldKey: 'budget_scope_conflict',
+        label: 'Scope vs. Budget & Timeline Contradiction',
+        value: 'Full auth + dashboard + Stripe in 4 days for ~$400',
+        status: 'unclear' as const,
+        ...locateQuote(p1Raw, 'Budget is tight (~$400) so let us launch by this Friday'),
+        sortOrder: 4,
+      },
+      {
+        id: newId(),
+        projectId: p1Id,
+        category: 'missing_info',
+        fieldKey: 'content_owner',
+        label: 'Brand Assets & Page Copy Owner',
+        value: 'To be confirmed',
+        status: 'missing' as const,
+        ...locateQuote(p1Raw, 'figure out the logo and page copy later'),
+        sortOrder: 5,
+      },
+      {
+        id: newId(),
+        projectId: p1Id,
+        category: 'missing_info',
+        fieldKey: 'pages_and_roles',
+        label: 'Exact Page List & Admin Permissions',
+        value: 'To be confirmed',
+        status: 'missing' as const,
+        verbatimQuote: null,
+        quoteStart: null,
+        quoteEnd: null,
+        sortOrder: 6,
+      },
+    ];
+
+    await tx.insert(briefItems).values(p1Items);
+
+    const p1Snapshot: BriefSnapshot = {
+      summary:
+        'Client wants a responsive web app with authentication, admin dashboard, and Stripe billing, but core scope, copy ownership, and timeline feasibility remain unresolved.',
+      deadlineText: 'Unclear ("ASAP" / "by this Friday")',
+      budgetText: '~$400 (conflicts with full-stack scope)',
+      estimatedHoursMin: 28,
+      estimatedHoursMax: 40,
+      items: p1Items.map((i) => ({
+        id: i.id,
+        category: i.category,
+        fieldKey: i.fieldKey,
+        label: i.label,
+        value: i.value,
+        status: i.status,
+        verbatimQuote: i.verbatimQuote,
+      })),
+    };
+
+    await tx.insert(briefVersions).values({
+      id: newId(),
+      projectId: p1Id,
+      versionNumber: 1,
+      sourceType: 'seed',
+      snapshotJson: p1Snapshot,
+      diffJson: null,
+    });
+
+    await tx.insert(tasks).values([
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p1Id,
+        briefItemId: p1Items[2].id,
+        title: 'Confirm realistic launch date & MVP scope before quoting',
+        status: 'blocked_waiting_on_client',
+        estimatedHours: 1,
+        dueDate: daysFromNow(1),
+        position: 1,
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p1Id,
+        briefItemId: p1Items[4].id,
+        title: 'Clarify who supplies logo, copy, and page list',
+        status: 'blocked_waiting_on_client',
+        estimatedHours: 1,
+        dueDate: daysFromNow(1),
+        position: 2,
+      },
+    ]);
+
+    // -----------------------------------------------------------------------
+    // Project 2: Waiting on Client Reply (Active /q/<token> link)
+    // -----------------------------------------------------------------------
+    const p2Id = newId();
+    const p2Raw =
+      'Hi! We need a high-converting SaaS landing page and waitlist signup form in Next.js with PostHog tracking before our Product Hunt launch. Can you also suggest pricing tiers? Need it soonish.';
+
+    await tx.insert(projects).values({
+      id: p2Id,
+      workspaceId,
+      title: 'SaaS Landing + Waitlist Funnel',
+      clientName: 'Elena Vance (PulseOps)',
+      sourceChannel: 'demo',
+      rawMessage: p2Raw,
+      triageStatus: 'needs_reply',
+      riskLevel: 'medium',
+      priorityScore: 68,
+      summary:
+        'Next.js SaaS landing page with waitlist capture and PostHog events. Awaiting client reply on exact launch date, copy source, and tier details.',
+      deadlineText: 'To be confirmed ("before our Product Hunt launch")',
+      budgetText: 'To be confirmed',
+      estimatedHoursMin: 10,
+      estimatedHoursMax: 14,
+      isCommitted: false,
+      currentVersion: 1,
+      lastAnalyzedAt: now,
+    });
+
+    const p2Items = [
+      {
+        id: newId(),
+        projectId: p2Id,
+        category: 'deliverable',
+        fieldKey: 'landing_waitlist',
+        label: 'Next.js Landing Page & Waitlist Form',
+        value: 'SaaS landing page + waitlist signup form in Next.js',
+        status: 'confirmed' as const,
+        ...locateQuote(p2Raw, 'SaaS landing page and waitlist signup form in Next.js'),
+        sortOrder: 1,
+      },
+      {
+        id: newId(),
+        projectId: p2Id,
+        category: 'deliverable',
+        fieldKey: 'analytics',
+        label: 'PostHog Event Tracking',
+        value: 'PostHog tracking setup',
+        status: 'confirmed' as const,
+        ...locateQuote(p2Raw, 'PostHog tracking'),
+        sortOrder: 2,
+      },
+      {
+        id: newId(),
+        projectId: p2Id,
+        category: 'vague_term',
+        fieldKey: 'deadline',
+        label: 'Product Hunt Launch Date',
+        value: 'To be confirmed',
+        status: 'unclear' as const,
+        ...locateQuote(p2Raw, 'Need it soonish'),
+        sortOrder: 3,
+      },
+      {
+        id: newId(),
+        projectId: p2Id,
+        category: 'missing_info',
+        fieldKey: 'pricing_tiers',
+        label: 'Pricing Tiers & Final Copy',
+        value: 'To be confirmed',
+        status: 'missing' as const,
+        ...locateQuote(p2Raw, 'suggest pricing tiers'),
+        sortOrder: 4,
+      },
+      {
+        id: newId(),
+        projectId: p2Id,
+        category: 'missing_info',
+        fieldKey: 'budget',
+        label: 'Approved Project Budget',
+        value: 'To be confirmed',
+        status: 'missing' as const,
+        verbatimQuote: null,
+        quoteStart: null,
+        quoteEnd: null,
+        sortOrder: 5,
+      },
+    ];
+
+    await tx.insert(briefItems).values(p2Items);
+
+    await tx.insert(briefVersions).values({
+      id: newId(),
+      projectId: p2Id,
+      versionNumber: 1,
+      sourceType: 'seed',
+      snapshotJson: {
+        summary:
+          'Next.js SaaS landing page with waitlist capture and PostHog events. Awaiting client reply on exact launch date, copy source, and tier details.',
+        deadlineText: 'To be confirmed ("before our Product Hunt launch")',
+        budgetText: 'To be confirmed',
+        estimatedHoursMin: 10,
+        estimatedHoursMax: 14,
+        items: p2Items.map((i) => ({
+          id: i.id,
+          category: i.category,
+          fieldKey: i.fieldKey,
+          label: i.label,
+          value: i.value,
+          status: i.status,
+          verbatimQuote: i.verbatimQuote,
+        })),
+      },
+      diffJson: null,
+    });
+
+    const p2LinkId = newId();
+    await tx.insert(clarificationLinks).values({
+      id: p2LinkId,
+      projectId: p2Id,
+      token: newClarificationToken(),
+      roundNumber: 1,
+      status: 'active',
+      introMessage:
+        'Hi Elena — thanks for sharing the PulseOps brief! To lock scope and hit your Product Hunt window without guesswork, could you answer these 4 quick questions?',
+      expiresAt: daysFromNow(7),
+    });
+
+    await tx.insert(clarificationQuestions).values([
+      {
+        id: newId(),
+        linkId: p2LinkId,
+        briefItemId: p2Items[2].id,
+        priorityOrder: 1,
+        questionText: 'What exact calendar date is your Product Hunt launch, and when do you need staging ready for review?',
+        whyItMatters: 'Turns "soonish" into a locked milestone schedule.',
+      },
+      {
+        id: newId(),
+        linkId: p2LinkId,
+        briefItemId: p2Items[3].id,
+        priorityOrder: 2,
+        questionText: 'Will your team provide final landing copy and pricing tier numbers, or should copywriting be scoped separately?',
+        whyItMatters: 'Prevents launch delays waiting on unfinished messaging.',
+      },
+      {
+        id: newId(),
+        linkId: p2LinkId,
+        briefItemId: p2Items[4].id,
+        priorityOrder: 3,
+        questionText: 'What is your approved budget range for this initial landing + waitlist release?',
+        whyItMatters: 'Aligns polish level and custom animations with budget.',
+      },
+      {
+        id: newId(),
+        linkId: p2LinkId,
+        briefItemId: p2Items[0].id,
+        priorityOrder: 4,
+        questionText: 'Where should waitlist signups be stored (e.g., Resend audience, Postgres, or CSV export)?',
+        whyItMatters: 'Avoids rework on the signup backend after UI approval.',
+      },
+    ]);
+
+    await tx.insert(tasks).values([
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p2Id,
+        briefItemId: p2Items[0].id,
+        title: 'Scaffold Next.js landing layout & waitlist section',
+        status: 'ready_to_start',
+        estimatedHours: 4,
+        dueDate: daysFromNow(3),
+        position: 1,
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p2Id,
+        briefItemId: p2Items[3].id,
+        title: 'Finalize pricing section & PostHog funnel events (waiting on client)',
+        status: 'blocked_waiting_on_client',
+        estimatedHours: 4,
+        dueDate: daysFromNow(5),
+        position: 2,
+      },
+    ]);
+
+    // -----------------------------------------------------------------------
+    // Project 3: Ready to Build (Confirmed Scope + v2 Diff + Committed Hours)
+    // -----------------------------------------------------------------------
+    const p3Id = newId();
+    const p3Raw =
+      'Looking for an audit and speed fix on our Shopify checkout extension + product page Core Web Vitals. Target completion is Jan 12, fixed budget $1,200. Staging store access and Figma specs are ready today.';
+
+    await tx.insert(projects).values({
+      id: p3Id,
+      workspaceId,
+      title: 'Checkout Speed & CWV Optimization',
+      clientName: 'Marcus Chen (Kuro Gear)',
+      sourceChannel: 'demo',
+      rawMessage: p3Raw,
+      triageStatus: 'ready_to_build',
+      riskLevel: 'low',
+      priorityScore: 24,
+      summary:
+        'Confirmed scope to optimize Shopify checkout extension and product-page LCP/INP. Fixed $1,200 budget, staging & Figma provided, delivery locked for Jan 12.',
+      deadlineText: 'Jan 12 (Confirmed)',
+      budgetText: '$1,200 fixed (Confirmed)',
+      estimatedHoursMin: 14,
+      estimatedHoursMax: 16,
+      isCommitted: true,
+      currentVersion: 2,
+      lastAnalyzedAt: now,
+    });
+
+    const p3Items = [
+      {
+        id: newId(),
+        projectId: p3Id,
+        category: 'deliverable',
+        fieldKey: 'cwv_optimization',
+        label: 'Checkout Extension & Product Page CWV Fix',
+        value: 'Audit & optimize LCP/INP on Shopify product + checkout extension',
+        status: 'confirmed' as const,
+        ...locateQuote(p3Raw, 'audit and speed fix on our Shopify checkout extension + product page Core Web Vitals'),
+        resolvedInVersion: 1,
+        sortOrder: 1,
+      },
+      {
+        id: newId(),
+        projectId: p3Id,
+        category: 'constraint',
+        fieldKey: 'deadline',
+        label: 'Delivery Deadline',
+        value: 'Jan 12',
+        status: 'confirmed' as const,
+        ...locateQuote(p3Raw, 'Target completion is Jan 12'),
+        resolvedInVersion: 2,
+        sortOrder: 2,
+      },
+      {
+        id: newId(),
+        projectId: p3Id,
+        category: 'constraint',
+        fieldKey: 'budget',
+        label: 'Fixed Budget',
+        value: '$1,200 fixed',
+        status: 'confirmed' as const,
+        ...locateQuote(p3Raw, 'fixed budget $1,200'),
+        resolvedInVersion: 1,
+        sortOrder: 3,
+      },
+      {
+        id: newId(),
+        projectId: p3Id,
+        category: 'constraint',
+        fieldKey: 'assets',
+        label: 'Staging & Figma Access',
+        value: 'Provided by client immediately',
+        status: 'confirmed' as const,
+        ...locateQuote(p3Raw, 'Staging store access and Figma specs are ready today'),
+        resolvedInVersion: 2,
+        sortOrder: 4,
+      },
+    ];
+
+    await tx.insert(briefItems).values(p3Items);
+
+    await tx.insert(briefVersions).values([
+      {
+        id: newId(),
+        projectId: p3Id,
+        versionNumber: 1,
+        sourceType: 'initial_analysis',
+        snapshotJson: {
+          summary: 'Initial brief pending deadline and staging access confirmation.',
+          deadlineText: 'To be confirmed',
+          budgetText: '$1,200 fixed (Confirmed)',
+          estimatedHoursMin: 14,
+          estimatedHoursMax: 16,
+          items: p3Items.map((i, idx) => ({
+            id: i.id,
+            category: i.category,
+            fieldKey: i.fieldKey,
+            label: i.label,
+            value: idx === 1 || idx === 3 ? 'To be confirmed' : i.value,
+            status: idx === 1 || idx === 3 ? ('missing' as const) : ('confirmed' as const),
+            verbatimQuote: i.verbatimQuote,
+          })),
+        },
+        diffJson: null,
+      },
+      {
+        id: newId(),
+        projectId: p3Id,
+        versionNumber: 2,
+        sourceType: 'client_link_reply',
+        snapshotJson: {
+          summary:
+            'Confirmed scope to optimize Shopify checkout extension and product-page LCP/INP. Fixed $1,200 budget, staging & Figma provided, delivery locked for Jan 12.',
+          deadlineText: 'Jan 12 (Confirmed)',
+          budgetText: '$1,200 fixed (Confirmed)',
+          estimatedHoursMin: 14,
+          estimatedHoursMax: 16,
+          items: p3Items.map((i) => ({
+            id: i.id,
+            category: i.category,
+            fieldKey: i.fieldKey,
+            label: i.label,
+            value: i.value,
+            status: i.status,
+            verbatimQuote: i.verbatimQuote,
+          })),
+        },
+        diffJson: {
+          flippedToConfirmed: [
+            {
+              itemId: p3Items[1].id,
+              label: 'Delivery Deadline',
+              previousValue: 'To be confirmed',
+              newValue: 'Jan 12',
+            },
+            {
+              itemId: p3Items[3].id,
+              label: 'Staging & Figma Access',
+              previousValue: 'To be confirmed',
+              newValue: 'Provided by client immediately',
+            },
+          ],
+          added: [],
+          changed: [],
+          dropped: [],
+        },
+      },
+    ]);
+
+    await tx.insert(tasks).values([
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p3Id,
+        briefItemId: p3Items[0].id,
+        title: 'Run baseline Lighthouse & Web Vitals trace on staging',
+        status: 'done',
+        estimatedHours: 3,
+        dueDate: daysFromNow(1),
+        position: 1,
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p3Id,
+        briefItemId: p3Items[0].id,
+        title: 'Eliminate render-blocking scripts & optimize hero LCP image',
+        status: 'ready_to_start',
+        estimatedHours: 6,
+        dueDate: daysFromNow(4),
+        position: 2,
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p3Id,
+        briefItemId: p3Items[0].id,
+        title: 'Profile checkout extension bundle & ship before/after report',
+        status: 'ready_to_start',
+        estimatedHours: 5,
+        dueDate: daysFromNow(6),
+        position: 3,
+      },
+    ]);
+  });
+}

@@ -1,26 +1,171 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-canvas: #f2f2f5;
+  --bg-card: #ffffff;
+  --bg-subtle: #f7f7fa;
+  --border-subtle: rgba(15, 15, 20, 0.08);
+  --text-main: #0b0b0f;
+  --text-muted: #5c5f68;
+  --spotlight: rgba(99, 102, 241, 0.11);
+}
+
+html.dark {
+  --bg-canvas: #060609;
+  --bg-card: #0e0f15;
+  --bg-subtle: #141620;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --text-main: #f4f4f7;
+  --text-muted: #989ba7;
+  --spotlight: rgba(129, 140, 248, 0.15);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--text-main);
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), monospace;
+  --animate-marquee: marquee 28s linear infinite;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-float-delayed: float 7s ease-in-out 1.4s infinite;
+  --animate-spin-slow: spin 28s linear infinite;
+  --animate-fade-in: fadeIn 0.28s ease-out;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@keyframes marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes fadeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-main);
+  font-family: var(--font-jakarta), system-ui, sans-serif;
+  transition: background-color 0.35s ease, color 0.35s ease;
+}
+
+.bento-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  transition:
+    background-color 0.35s ease,
+    border-color 0.3s ease,
+    box-shadow 0.25s ease;
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(15, 15, 20, 0.08);
+}
+
+html.dark .glass-card {
+  background: rgba(16, 18, 28, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.glass-pill {
+  background: rgba(12, 14, 22, 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.text-muted {
+  color: var(--text-muted);
+}
+
+.bg-subtle {
+  background-color: var(--bg-subtle);
+}
+
+.spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+  background: radial-gradient(
+    420px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
+    var(--spotlight),
+    transparent 68%
+  );
+  z-index: 0;
+}
+
+.spotlight-card:hover::before {
+  opacity: 1;
+}
+
+.dash-grid-bg {
+  background-image: radial-gradient(rgba(99, 102, 241, 0.14) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+html.dark .dash-grid-bg {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+}
+
+.orbital-stage {
+  perspective: 1200px;
+}
+
+.orbital-tilt {
+  transform-style: preserve-3d;
+  transition: transform 0.15s ease-out;
+}
+
+.iridescent-ring {
+  background: conic-gradient(
+    from 0deg,
+    rgba(124, 92, 255, 0.8),
+    rgba(56, 189, 248, 0.7),
+    rgba(244, 114, 182, 0.6),
+    rgba(52, 211, 153, 0.6),
+    rgba(124, 92, 255, 0.8)
+  );
+}
+
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
+}
+
+:where(a:any-link, button, input, textarea, select):focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
 }

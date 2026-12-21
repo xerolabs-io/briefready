@@ -1,0 +1,359 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+export interface SnapshotItem {
+  id: string;
+  category: string;
+  fieldKey: string | null;
+  label: string;
+  value: string;
+  status: 'confirmed' | 'unclear' | 'missing';
+  verbatimQuote: string | null;
+}
+
+export interface BriefSnapshot {
+  summary: string | null;
+  deadlineText: string;
+  budgetText: string;
+  estimatedHoursMin: number | null;
+  estimatedHoursMax: number | null;
+  items: SnapshotItem[];
+}
+
+export interface BriefDiff {
+  flippedToConfirmed: Array<{
+    itemId: string;
+    label: string;
+    previousValue: string;
+    newValue: string;
+  }>;
+  added: Array<{ itemId: string; label: string; status: string; value: string }>;
+  changed: Array<{
+    itemId: string;
+    label: string;
+    previousValue: string;
+    newValue: string;
+  }>;
+  dropped: Array<{ itemId: string; label: string }>;
+}
+
+export const workspaces = pgTable(
+  'workspaces',
+  {
+    id: uuid('id').primaryKey(),
+    clerkUserId: text('clerk_user_id').unique(),
+    demoSessionId: text('demo_session_id').unique(),
+    isDemo: boolean('is_demo').notNull().default(false),
+    email: text('email'),
+    displayName: text('display_name').notNull().default('Freelancer'),
+    weeklyCapacityHours: integer('weekly_capacity_hours').notNull().default(40),
+    demoExpiresAt: timestamp('demo_expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      'workspaces_owner_check',
+      sql`(${table.clerkUserId} is not null) or (${table.demoSessionId} is not null)`,
+    ),
+    check(
+      'workspaces_capacity_check',
+      sql`${table.weeklyCapacityHours} > 0 and ${table.weeklyCapacityHours} <= 168`,
+    ),
+  ],
+);
+
+export const projects = pgTable(
+  'projects',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    clientName: text('client_name').notNull().default('Client'),
+    sourceChannel: text('source_channel').notNull().default('paste'),
+    rawMessage: text('raw_message').notNull(),
+    triageStatus: text('triage_status').notNull().default('needs_reply'),
+    riskLevel: text('risk_level').notNull().default('high'),
+    priorityScore: integer('priority_score').notNull().default(50),
+    summary: text('summary'),
+    deadlineText: text('deadline_text').notNull().default('To be confirmed'),
+    budgetText: text('budget_text').notNull().default('To be confirmed'),
+    estimatedHoursMin: integer('estimated_hours_min'),
+    estimatedHoursMax: integer('estimated_hours_max'),
+    isCommitted: boolean('is_committed').notNull().default(false),
+    currentVersion: integer('current_version').notNull().default(1),
+    lastAnalyzedAt: timestamp('last_analyzed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('projects_workspace_id_idx').on(table.workspaceId),
+    index('projects_workspace_priority_idx').on(
+      table.workspaceId,
+      table.priorityScore,
+    ),
+    index('projects_workspace_triage_idx').on(
+      table.workspaceId,
+      table.triageStatus,
+    ),
+    check(
+      'projects_source_channel_check',
+      sql`${table.sourceChannel} in ('paste', 'csv_batch', 'demo')`,
+    ),
+    check(
+      'projects_triage_status_check',
+      sql`${table.triageStatus} in ('needs_reply', 'ready_to_build', 'in_progress', 'completed', 'archived')`,
+    ),
+    check(
+      'projects_risk_level_check',
+      sql`${table.riskLevel} in ('high', 'medium', 'low')`,
+    ),
+    check(
+      'projects_priority_score_check',
+      sql`${table.priorityScore} >= 0 and ${table.priorityScore} <= 100`,
+    ),
+  ],
+);
+
+export const briefVersions = pgTable(
+  'brief_versions',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    versionNumber: integer('version_number').notNull(),
+    sourceType: text('source_type').notNull(),
+    snapshotJson: jsonb('snapshot_json').$type<BriefSnapshot>().notNull(),
+    diffJson: jsonb('diff_json').$type<BriefDiff | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('brief_versions_project_id_idx').on(table.projectId),
+    uniqueIndex('brief_versions_project_version_uidx').on(
+      table.projectId,
+      table.versionNumber,
+    ),
+    check(
+      'brief_versions_source_type_check',
+      sql`${table.sourceType} in ('initial_analysis', 'client_link_reply', 'pasted_reply', 'manual_edit', 'seed')`,
+    ),
+  ],
+);
+
+export const briefItems = pgTable(
+  'brief_items',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    category: text('category').notNull(),
+    fieldKey: text('field_key'),
+    label: text('label').notNull(),
+    value: text('value').notNull().default('To be confirmed'),
+    status: text('status').notNull().default('missing'),
+    verbatimQuote: text('verbatim_quote'),
+    quoteStart: integer('quote_start'),
+    quoteEnd: integer('quote_end'),
+    isLockedByFreelancer: boolean('is_locked_by_freelancer')
+      .notNull()
+      .default(false),
+    resolvedInVersion: integer('resolved_in_version'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('brief_items_project_id_idx').on(table.projectId),
+    index('brief_items_project_status_idx').on(table.projectId, table.status),
+    check(
+      'brief_items_category_check',
+      sql`${table.category} in ('deliverable', 'constraint', 'vague_term', 'missing_info', 'contradiction')`,
+    ),
+    check(
+      'brief_items_status_check',
+      sql`${table.status} in ('confirmed', 'unclear', 'missing')`,
+    ),
+  ],
+);
+
+export const clarificationLinks = pgTable(
+  'clarification_links',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    token: text('token').notNull().unique(),
+    roundNumber: integer('round_number').notNull().default(1),
+    status: text('status').notNull().default('active'),
+    introMessage: text('intro_message').notNull(),
+    clientNote: text('client_note'),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('clarification_links_project_id_idx').on(table.projectId),
+    index('clarification_links_project_round_idx').on(
+      table.projectId,
+      table.roundNumber,
+    ),
+    check(
+      'clarification_links_status_check',
+      sql`${table.status} in ('active', 'submitted', 'expired')`,
+    ),
+  ],
+);
+
+export const clarificationQuestions = pgTable(
+  'clarification_questions',
+  {
+    id: uuid('id').primaryKey(),
+    linkId: uuid('link_id')
+      .notNull()
+      .references(() => clarificationLinks.id, { onDelete: 'cascade' }),
+    briefItemId: uuid('brief_item_id').references(() => briefItems.id, {
+      onDelete: 'set null',
+    }),
+    priorityOrder: integer('priority_order').notNull(),
+    questionText: text('question_text').notNull(),
+    whyItMatters: text('why_it_matters'),
+    answerText: text('answer_text'),
+    answerClarity: text('answer_clarity').notNull().default('pending'),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('clarification_questions_link_id_idx').on(table.linkId),
+    index('clarification_questions_brief_item_id_idx').on(table.briefItemId),
+    check(
+      'clarification_questions_order_check',
+      sql`${table.priorityOrder} >= 1 and ${table.priorityOrder} <= 5`,
+    ),
+    check(
+      'clarification_questions_clarity_check',
+      sql`${table.answerClarity} in ('pending', 'confirmed', 'still_unclear')`,
+    ),
+  ],
+);
+
+export const tasks = pgTable(
+  'tasks',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    briefItemId: uuid('brief_item_id').references(() => briefItems.id, {
+      onDelete: 'set null',
+    }),
+    title: text('title').notNull(),
+    status: text('status').notNull().default('blocked_waiting_on_client'),
+    estimatedHours: integer('estimated_hours').notNull().default(2),
+    dueDate: timestamp('due_date', { withTimezone: true }),
+    position: integer('position').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('tasks_workspace_id_idx').on(table.workspaceId),
+    index('tasks_project_id_idx').on(table.projectId),
+    index('tasks_brief_item_id_idx').on(table.briefItemId),
+    index('tasks_workspace_status_idx').on(table.workspaceId, table.status),
+    check(
+      'tasks_status_check',
+      sql`${table.status} in ('ready_to_start', 'blocked_waiting_on_client', 'done')`,
+    ),
+    check('tasks_estimated_hours_check', sql`${table.estimatedHours} >= 0`),
+  ],
+);
+
+export const workerJobs = pgTable(
+  'worker_jobs',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    linkId: uuid('link_id').references(() => clarificationLinks.id, {
+      onDelete: 'set null',
+    }),
+    jobType: text('job_type').notNull(),
+    status: text('status').notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    maxAttempts: integer('max_attempts').notNull().default(3),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    lastError: text('last_error'),
+    workerId: text('worker_id'),
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('worker_jobs_workspace_id_idx').on(table.workspaceId),
+    index('worker_jobs_project_id_idx').on(table.projectId),
+    index('worker_jobs_link_id_idx').on(table.linkId),
+    index('worker_jobs_pending_idx')
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'pending'`),
+    check(
+      'worker_jobs_type_check',
+      sql`${table.jobType} in ('analyze_brief', 'resolve_client_reply')`,
+    ),
+    check(
+      'worker_jobs_status_check',
+      sql`${table.status} in ('pending', 'processing', 'completed', 'failed')`,
+    ),
+  ],
+);
+
+export type Workspace = typeof workspaces.$inferSelect;
+export type Project = typeof projects.$inferSelect;
+export type BriefVersion = typeof briefVersions.$inferSelect;
+export type BriefItem = typeof briefItems.$inferSelect;
+export type ClarificationLink = typeof clarificationLinks.$inferSelect;
+export type ClarificationQuestion = typeof clarificationQuestions.$inferSelect;
+export type Task = typeof tasks.$inferSelect;
+export type WorkerJob = typeof workerJobs.$inferSelect;

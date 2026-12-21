@@ -1,0 +1,65 @@
+import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
+import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
+import { hasClerkServerConfig } from '@/lib/clerk-config';
+import { DEMO_COOKIE_NAME, verifyDemoCookieValue } from '@/lib/demo-cookie';
+
+const isProtectedPage = createRouteMatcher(['/dashboard(.*)']);
+const isProtectedApi = createRouteMatcher([
+  '/api/workspace(.*)',
+  '/api/projects(.*)',
+  '/api/tasks(.*)',
+]);
+
+async function hasValidDemoCookie(req: NextRequest): Promise<boolean> {
+  const token = req.cookies.get(DEMO_COOKIE_NAME)?.value;
+  const verified = await verifyDemoCookieValue(token);
+  return Boolean(verified);
+}
+
+const clerkProxy = clerkMiddleware(async (auth, req) => {
+  if (!isProtectedPage(req) && !isProtectedApi(req)) {
+    return NextResponse.next();
+  }
+
+  const { userId } = await auth();
+  if (userId || (await hasValidDemoCookie(req))) {
+    return NextResponse.next();
+  }
+
+  if (isProtectedApi(req)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const signInUrl = new URL('/sign-in', req.url);
+  signInUrl.searchParams.set('redirect_url', req.nextUrl.pathname);
+  return NextResponse.redirect(signInUrl);
+});
+
+export async function proxy(req: NextRequest, event: NextFetchEvent) {
+  if (hasClerkServerConfig()) {
+    return clerkProxy(req, event);
+  }
+
+  // Fallback while Clerk keys are not yet configured in .env:
+  // still protect private pages/APIs unless a valid demo cookie is present.
+  if (isProtectedPage(req) || isProtectedApi(req)) {
+    if (await hasValidDemoCookie(req)) {
+      return NextResponse.next();
+    }
+
+    if (isProtectedApi(req)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    return NextResponse.redirect(new URL('/sign-in', req.url));
+  }
+
+  return NextResponse.next();
+}
+
+export const config = {
+  matcher: [
+    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+    '/(api|trpc)(.*)',
+  ],
+};
