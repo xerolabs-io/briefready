@@ -2,15 +2,14 @@ import type { Metadata } from 'next';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { HeroBento } from '@/components/landing/HeroBento';
-import { KickoffAndRoadmapSection } from '@/components/landing/KickoffAndRoadmapSection';
 import { PricingSection } from '@/components/landing/PricingSection';
-import { WhoNeedsSection } from '@/components/landing/WhoNeedsSection';
+import { WhoNeedsAndChecklistSection } from '@/components/landing/WhoNeedsAndChecklistSection';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
 
 export const metadata: Metadata = {
   title: 'BriefReady — Clarify Before You Commit',
   description:
-    'Analyze informal client messages with quote-verified AI extraction, send 5-question one-time clarification links, and manage project capacity.',
+    'BriefReady helps freelancers and small teams solve unclear client requirements, flag missing details, and lock scope before starting a project.',
   alternates: {
     canonical: '/',
   },
@@ -35,20 +34,19 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen p-3 sm:p-4 lg:p-5">
+    <div className="min-h-screen p-3 sm:p-5 lg:p-6">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
 
-      <div className="mx-auto max-w-[1440px] space-y-3 sm:space-y-4">
+      <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-5">
         <SiteHeader clerkEnabled={clerkEnabled} activeRoute="home" />
 
         <main className="animate-fade-in space-y-4 sm:space-y-5">
           <HeroBento clerkEnabled={clerkEnabled} />
-          <WhoNeedsSection />
-          <KickoffAndRoadmapSection />
-          <PricingSection />
+          <WhoNeedsAndChecklistSection />
+          <PricingSection clerkEnabled={clerkEnabled} />
         </main>
 
         <SiteFooter />

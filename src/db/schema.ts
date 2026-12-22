@@ -349,6 +349,68 @@ export const workerJobs = pgTable(
   ],
 );
 
+export const projectMessages = pgTable(
+  'project_messages',
+  {
+    id: uuid('id').primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(),
+    messageKind: text('message_kind').notNull().default('chat'),
+    content: text('content').notNull(),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown> | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('project_messages_project_created_idx').on(
+      table.projectId,
+      table.createdAt,
+    ),
+    check(
+      'project_messages_role_check',
+      sql`${table.role} in ('freelancer', 'assistant', 'system')`,
+    ),
+    check(
+      'project_messages_kind_check',
+      sql`${table.messageKind} in ('chat', 'intake_note', 'ai_analysis', 'client_reply_summary', 'follow_up_draft')`,
+    ),
+  ],
+);
+
+export const activityEvents = pgTable(
+  'activity_events',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => projects.id, {
+      onDelete: 'cascade',
+    }),
+    eventType: text('event_type').notNull(),
+    title: text('title').notNull(),
+    detail: text('detail'),
+    metadataJson: jsonb('metadata_json').$type<Record<string, unknown> | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('activity_events_workspace_created_idx').on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+    index('activity_events_project_idx').on(table.projectId),
+    check(
+      'activity_events_type_check',
+      sql`${table.eventType} in ('project_created', 'gaps_flagged', 'link_generated', 'client_replied', 'version_updated', 'task_unblocked', 'task_completed', 'scope_committed')`,
+    ),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type BriefVersion = typeof briefVersions.$inferSelect;
@@ -357,3 +419,5 @@ export type ClarificationLink = typeof clarificationLinks.$inferSelect;
 export type ClarificationQuestion = typeof clarificationQuestions.$inferSelect;
 export type Task = typeof tasks.$inferSelect;
 export type WorkerJob = typeof workerJobs.$inferSelect;
+export type ProjectMessage = typeof projectMessages.$inferSelect;
+export type ActivityEvent = typeof activityEvents.$inferSelect;

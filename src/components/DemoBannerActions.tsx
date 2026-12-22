@@ -11,8 +11,12 @@ export function DemoBannerActions() {
   async function handleReset() {
     setBusy('reset');
     try {
-      await fetch('/api/demo/reset', { method: 'POST' });
-      router.refresh();
+      const res = await fetch('/api/demo/reset', { method: 'POST' });
+      if (res.ok) {
+        window.location.reload();
+      } else {
+        router.refresh();
+      }
     } finally {
       setBusy(null);
     }

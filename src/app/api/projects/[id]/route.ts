@@ -3,10 +3,12 @@ import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getDb } from '@/db';
 import {
+  activityEvents,
   briefItems,
   briefVersions,
   clarificationLinks,
   clarificationQuestions,
+  projectMessages,
   projects,
   tasks,
   type BriefDiff,
@@ -57,7 +59,7 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
 
   if (!project) return null;
 
-  const [items, versions, links, projectTasks, allWorkspaceProjects] =
+  const [items, versions, links, projectTasks, messages, allWorkspaceProjects] =
     await Promise.all([
       db
         .select()
@@ -79,6 +81,11 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
         .from(tasks)
         .where(eq(tasks.projectId, projectId))
         .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+      db
+        .select()
+        .from(projectMessages)
+        .where(eq(projectMessages.projectId, projectId))
+        .orderBy(asc(projectMessages.createdAt)),
       db
         .select({
           id: projects.id,
@@ -122,6 +129,7 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
       questions: questions.filter((q) => q.linkId === link.id),
     })),
     tasks: projectTasks,
+    messages,
     committedHoursElsewhere,
   };
 }
@@ -381,7 +389,27 @@ export async function PATCH(
           snapshotJson: snapshot,
           diffJson: diff,
         });
+
+        await tx.insert(activityEvents).values({
+          id: newId(),
+          workspaceId: workspaceCtx.workspace.id,
+          projectId: id,
+          eventType: 'version_updated',
+          title: `${existing.title} updated to v${nextVersion}`,
+          detail: `${prevItem.label} marked ${parsed.data.itemEdit.status}`,
+        });
       }
+    }
+
+    if (parsed.data.isCommitted === true && !existing.isCommitted) {
+      await tx.insert(activityEvents).values({
+        id: newId(),
+        workspaceId: workspaceCtx.workspace.id,
+        projectId: id,
+        eventType: 'scope_committed',
+        title: `Scope committed for ${existing.title}`,
+        detail: `${existing.estimatedHoursMax ?? existing.estimatedHoursMin ?? 0}h reserved in weekly capacity`,
+      });
     }
 
     await tx

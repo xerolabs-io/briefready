@@ -9,7 +9,7 @@ interface DemoStartButtonProps {
 }
 
 export function DemoStartButton({
-  label = 'Try Judge Demo (No Login)',
+  label = 'Try the demo',
   variant = 'secondary',
 }: DemoStartButtonProps) {
   const [loading, setLoading] = useState(false);
@@ -57,8 +57,8 @@ export function DemoStartButton({
     variant === 'nav'
       ? 'inline-flex min-h-10 items-center gap-1.5 rounded-full border border-indigo-500/25 bg-indigo-500/10 px-3.5 py-2 text-[13px] font-semibold text-indigo-600 dark:text-indigo-300 transition hover:bg-indigo-500/20 disabled:opacity-60 cursor-pointer'
       : variant === 'primary'
-        ? 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-indigo-600 px-6 py-3 text-[14.5px] font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60 cursor-pointer'
-        : 'inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--border-subtle)] px-6 py-3 text-[14.5px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-60 cursor-pointer';
+        ? 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-indigo-600 px-7 py-3.5 text-[15px] font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60 cursor-pointer'
+        : 'inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[var(--border-subtle)] px-7 py-3.5 text-[15px] font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-60 cursor-pointer';
 
   return (
     <div className="inline-flex flex-col items-start gap-2">

@@ -1,6 +1,6 @@
 'use client';
 
-import { FileCheck2, MousePointer2, RotateCcw, Sparkles, Wifi } from 'lucide-react';
+import { FileCheck2, MousePointer2, RotateCcw, ShieldAlert, Wifi } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 interface ClocksState {
@@ -37,7 +37,6 @@ export function OrbitalStage() {
   const [timerSeconds, setTimerSeconds] = useState(25 * 60);
   const [running, setRunning] = useState(false);
 
-  // Sync multi-timezone clocks on client only (avoids SSR hydration mismatch)
   useEffect(() => {
     const sync = () => setClocks(getFormattedClocks());
     const initial = window.setTimeout(sync, 0);
@@ -48,7 +47,6 @@ export function OrbitalStage() {
     };
   }, []);
 
-  // Pomodoro timer loop
   useEffect(() => {
     if (!running) return;
     const id = window.setInterval(() => {
@@ -63,7 +61,6 @@ export function OrbitalStage() {
     return () => window.clearInterval(id);
   }, [running]);
 
-  // Starfield + aurora canvas animation
   useEffect(() => {
     const canvas = canvasRef.current;
     const stage = stageRef.current;
@@ -79,7 +76,7 @@ export function OrbitalStage() {
       if (!canvas || !stage) return;
       canvas.width = stage.clientWidth;
       canvas.height = stage.clientHeight;
-      stars = Array.from({ length: 70 }, () => ({
+      stars = Array.from({ length: 75 }, () => ({
         x: Math.random() * canvas.width,
         y: Math.random() * canvas.height,
         r: Math.random() * 1.4 + 0.3,
@@ -159,7 +156,7 @@ export function OrbitalStage() {
         ref={stageRef}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
-        className="orbital-tilt relative flex h-full min-h-[440px] flex-col justify-between overflow-hidden rounded-[28px] border border-white/10 bg-[#05050a] p-5 sm:p-7 lg:min-h-full"
+        className="orbital-tilt relative flex h-full min-h-[500px] flex-col justify-between overflow-hidden rounded-[28px] border border-white/10 bg-[#05050a] p-6 sm:p-8 lg:min-h-full"
       >
         <canvas
           ref={canvasRef}
@@ -168,7 +165,7 @@ export function OrbitalStage() {
         />
 
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-          <div className="glass-pill flex items-center gap-3 rounded-full px-3.5 py-1.5 font-mono text-[12px] text-white/90">
+          <div className="glass-pill flex items-center gap-3 rounded-full px-4 py-1.5 font-mono text-[12.5px] text-white/90">
             <span className="flex items-center gap-1.5">
               <span className="text-white/50">SFO</span> {clocks.sfo}
             </span>
@@ -181,14 +178,14 @@ export function OrbitalStage() {
               <span className="text-white/50">BLR</span> {clocks.blr}
             </span>
           </div>
-          <div className="glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono text-[11px] text-emerald-300">
+          <div className="glass-pill flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-[11.5px] text-emerald-300">
             <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
             <span>SYNCED</span>
           </div>
         </div>
 
-        <div className="relative z-10 my-8 flex items-center justify-center">
-          <div className="relative flex h-56 w-56 items-center justify-center sm:h-72 sm:w-72">
+        <div className="relative z-10 my-10 flex items-center justify-center">
+          <div className="relative flex h-64 w-64 items-center justify-center sm:h-80 sm:w-80">
             <div className="iridescent-ring animate-spin-slow absolute inset-0 rounded-full opacity-35 blur-md" />
             <div className="absolute inset-2 rounded-full border border-white/15" />
             <div
@@ -196,21 +193,21 @@ export function OrbitalStage() {
               style={{ animationDirection: 'reverse' }}
             />
 
-            <div className="glass-pill animate-float relative z-10 flex h-36 w-36 flex-col items-center justify-center rounded-[28px] p-4 text-center shadow-2xl sm:h-44 sm:w-44">
-              <span className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.18em] text-indigo-300">
+            <div className="glass-pill animate-float relative z-10 flex h-40 w-40 flex-col items-center justify-center rounded-[28px] p-5 text-center shadow-2xl sm:h-48 sm:w-48">
+              <span className="mb-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-indigo-300">
                 Focus Orbit
               </span>
-              <div className="font-mono text-[32px] font-semibold tracking-tight text-white sm:text-[38px]">
+              <div className="font-mono text-[34px] font-semibold tracking-tight text-white sm:text-[42px]">
                 {mins}:{secs}
               </div>
-              <div className="mt-2.5 flex items-center gap-2">
+              <div className="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     if (timerSeconds === 0) setTimerSeconds(25 * 60);
                     setRunning((prev) => !prev);
                   }}
-                  className="rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-black transition-colors hover:bg-indigo-100 cursor-pointer"
+                  className="rounded-full bg-white px-3.5 py-1 text-[12.5px] font-semibold text-black transition-colors hover:bg-indigo-100 cursor-pointer"
                 >
                   {timerLabel}
                 </button>
@@ -228,38 +225,38 @@ export function OrbitalStage() {
               </div>
             </div>
 
-            <div className="glass-pill animate-float-delayed absolute -top-2 -right-8 hidden items-center gap-2 rounded-2xl px-3.5 py-2 text-[12px] text-white shadow-xl sm:flex">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/25 text-emerald-300">
-                <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className="glass-pill animate-float-delayed absolute -top-2 -right-8 hidden items-center gap-2.5 rounded-2xl px-4 py-2.5 text-[12.5px] text-white shadow-xl sm:flex">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/25 text-emerald-300">
+                <FileCheck2 className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <div className="font-semibold leading-none">Brief Approved</div>
-                <div className="mt-0.5 text-[10px] text-emerald-300">
-                  Quote-verified v2
+                <div className="font-semibold leading-none">Brief Ready</div>
+                <div className="mt-1 text-[10.5px] text-emerald-300">
+                  E-commerce &middot; $800
                 </div>
               </div>
             </div>
 
-            <div className="glass-pill animate-float absolute bottom-2 -left-10 hidden items-center gap-2 rounded-2xl px-3.5 py-2 text-[12px] text-white shadow-xl sm:flex">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-500/25 text-sky-300">
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <div className="glass-pill animate-float absolute bottom-2 -left-10 hidden items-center gap-2.5 rounded-2xl px-4 py-2.5 text-[12.5px] text-white shadow-xl sm:flex">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/25 text-sky-300">
+                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <div className="font-semibold leading-none">Scope Ready</div>
-                <div className="mt-0.5 text-[10px] text-white/60">
-                  0 silent guesses
+                <div className="font-semibold leading-none">Risks Flagged</div>
+                <div className="mt-1 text-[10.5px] text-white/60">
+                  4 client questions
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center justify-between text-[12px] text-white/65">
+        <div className="relative z-10 flex items-center justify-between text-[12.5px] text-white/65">
           <span className="flex items-center gap-1.5">
             <MousePointer2 className="h-3.5 w-3.5" aria-hidden="true" />
             Move cursor to tilt orbital plane
           </span>
-          <span className="font-mono text-white/50">Neon + Clerk Ready</span>
+          <span className="font-mono text-white/50">99.98% uptime</span>
         </div>
       </div>
     </div>

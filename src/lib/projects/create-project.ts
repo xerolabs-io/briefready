@@ -1,9 +1,11 @@
 import { getDb, type DbClient } from '@/db';
 import {
+  activityEvents,
   briefItems,
   briefVersions,
   clarificationLinks,
   clarificationQuestions,
+  projectMessages,
   projects,
   tasks,
   type BriefSnapshot,
@@ -167,6 +169,72 @@ export async function createAnalyzedProject(
         })),
       );
     }
+
+    const confirmedCount = itemRows.filter((i) => i.status === 'confirmed').length;
+    const unresolvedCount = itemRows.length - confirmedCount;
+    const contradictionCount = itemRows.filter(
+      (i) => i.category === 'contradiction',
+    ).length;
+
+    const assistantSummary = [
+      `Analyzed incoming brief from ${analysis.clientName} (${analysis.riskLevel.toUpperCase()} risk · priority ${analysis.priorityScore}/100).`,
+      `Confirmed ${confirmedCount} item(s) and flagged ${unresolvedCount} open gap(s)${contradictionCount > 0 ? ` including ${contradictionCount} scope/budget contradiction(s)` : ''}.`,
+      activeLink
+        ? `Generated ${analysis.questions.length} client clarification question(s) on link /q/${activeLink.token}.`
+        : 'All core requirements appear clear — ready to commit tasks.',
+    ].join(' ');
+
+    await tx.insert(projectMessages).values([
+      {
+        id: newId(),
+        projectId,
+        role: 'freelancer',
+        messageKind: 'intake_note',
+        content: input.rawMessage.trim(),
+        createdAt: now,
+      },
+      {
+        id: newId(),
+        projectId,
+        role: 'assistant',
+        messageKind: 'ai_analysis',
+        content: assistantSummary,
+        metadataJson: {
+          providerUsed: analysis.providerUsed,
+          riskLevel: analysis.riskLevel,
+          priorityScore: analysis.priorityScore,
+          confirmedCount,
+          unresolvedCount,
+        },
+        createdAt: new Date(now.getTime() + 1000),
+      },
+    ]);
+
+    const eventsToInsert: Array<typeof activityEvents.$inferInsert> = [
+      {
+        id: newId(),
+        workspaceId: input.workspaceId,
+        projectId,
+        eventType: unresolvedCount > 0 ? 'gaps_flagged' : 'project_created',
+        title: `${analysis.title} analyzed (${analysis.clientName})`,
+        detail: `${analysis.riskLevel.toUpperCase()} risk (${analysis.priorityScore}/100) · ${confirmedCount} confirmed, ${unresolvedCount} gap(s) flagged`,
+        createdAt: now,
+      },
+    ];
+
+    if (activeLink) {
+      eventsToInsert.push({
+        id: newId(),
+        workspaceId: input.workspaceId,
+        projectId,
+        eventType: 'link_generated',
+        title: `Clarification link ready for ${analysis.clientName}`,
+        detail: `${analysis.questions.length} targeted question(s) awaiting client reply on /q/${activeLink.token}`,
+        createdAt: new Date(now.getTime() + 1000),
+      });
+    }
+
+    await tx.insert(activityEvents).values(eventsToInsert);
 
     return { project, activeLink, analysis };
   });

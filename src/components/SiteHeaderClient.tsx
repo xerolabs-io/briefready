@@ -1,6 +1,6 @@
 'use client';
 
-import { useAuth } from '@clerk/nextjs';
+import { UserButton, useAuth } from '@clerk/nextjs';
 import {
   ArrowRight,
   CheckSquare,
@@ -16,8 +16,12 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import {
+  getClerkThemeVariables,
+  useIsDarkTheme,
+} from '@/lib/clerk-appearance';
 
 export type NavActiveRoute =
   | 'home'
@@ -25,8 +29,7 @@ export type NavActiveRoute =
   | 'roadmap'
   | 'dashboard'
   | 'projects'
-  | 'tasks'
-  | 'profile';
+  | 'tasks';
 
 interface SiteHeaderClientProps {
   activeRoute?: NavActiveRoute;
@@ -35,6 +38,8 @@ interface SiteHeaderClientProps {
   clerkEnabled: boolean;
 }
 
+type HomeSectionId = 'home' | 'who-needs' | 'pricing';
+
 interface NavItem {
   href: string;
   label: string;
@@ -42,19 +47,185 @@ interface NavItem {
   active: boolean;
 }
 
+function NavbarUserPill({
+  clerkEnabled,
+  isClerkSignedIn,
+  mobile = false,
+}: {
+  clerkEnabled: boolean;
+  isClerkSignedIn: boolean;
+  mobile?: boolean;
+}) {
+  const isDark = useIsDarkTheme();
+
+  const userButtonAppearance = useMemo(() => {
+    const variables = getClerkThemeVariables(isDark, 'indigo');
+    return {
+      variables,
+      elements: {
+        rootBox: mobile ? 'w-full' : 'flex items-center',
+        userButtonTrigger: mobile
+          ? 'w-full justify-start rounded-xl px-4 py-2.5 text-[14.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-subtle)] shadow-none focus:shadow-none cursor-pointer'
+          : 'rounded-full px-3.5 py-2 text-[14px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-white/70 dark:hover:bg-[#1f2130]/70 transition-all shadow-none focus:shadow-none cursor-pointer',
+        userButtonBox: 'flex-row-reverse items-center gap-2',
+        userButtonAvatarBox:
+          'h-5 w-5 rounded-full ring-1 ring-[var(--border-subtle)]',
+        userButtonOuterIdentifier:
+          'text-[14px] font-medium tracking-normal text-inherit leading-none max-w-[140px] truncate',
+        userButtonPopoverCard:
+          '!mt-4 rounded-[22px] border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-main)] shadow-xl',
+        userButtonPopoverActionButton:
+          'text-[13.5px] text-[var(--text-main)] hover:bg-[var(--bg-subtle)]',
+        userButtonPopoverActionButtonText: 'text-[var(--text-main)]',
+        userButtonPopoverActionButtonIcon: 'text-[var(--text-muted)]',
+        userButtonPopoverFooter:
+          'border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40',
+      },
+    };
+  }, [isDark, mobile]);
+
+  if (clerkEnabled && isClerkSignedIn) {
+    return (
+      <div className={`briefready-clerk-user ${mobile ? 'w-full' : ''}`}>
+        <UserButton showName appearance={userButtonAppearance} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      title="Isolated Sandbox Demo"
+      className={
+        mobile
+          ? 'flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[14.5px] font-medium text-muted'
+          : 'flex items-center gap-2 rounded-full px-3.5 py-2 text-[14px] font-medium text-muted'
+      }
+    >
+      <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-indigo-500/15 text-indigo-500">
+        <User className="h-3 w-3" aria-hidden="true" />
+      </span>
+      <span>Demo User</span>
+    </div>
+  );
+}
+
 function HeaderMarkup({
   activeRoute,
   isSignedIn,
+  isClerkSignedIn,
+  clerkEnabled,
 }: {
   activeRoute?: NavActiveRoute;
   isSignedIn: boolean;
+  isClerkSignedIn: boolean;
+  clerkEnabled: boolean;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [activeHomeSection, setActiveHomeSection] =
+    useState<HomeSectionId>('home');
+
+  useEffect(() => {
+    if (activeRoute !== 'home' || isSignedIn) {
+      return;
+    }
+
+    let rafId: number | null = null;
+
+    const updateActiveSection = () => {
+      rafId = null;
+      const pricingEl = document.getElementById('pricing');
+      const whoNeedsEl = document.getElementById('who-needs');
+
+      const docHeight = document.documentElement.scrollHeight;
+      const atBottom =
+        window.innerHeight + window.scrollY >= docHeight - 60 && docHeight > 0;
+      if (atBottom && pricingEl) {
+        setActiveHomeSection('pricing');
+        return;
+      }
+
+      const triggerY = window.scrollY + 180;
+
+      if (pricingEl) {
+        const pricingTop = pricingEl.getBoundingClientRect().top + window.scrollY;
+        if (triggerY >= pricingTop) {
+          setActiveHomeSection('pricing');
+          return;
+        }
+      }
+
+      if (whoNeedsEl) {
+        const whoTop = whoNeedsEl.getBoundingClientRect().top + window.scrollY;
+        if (triggerY >= whoTop) {
+          setActiveHomeSection('who-needs');
+          return;
+        }
+      }
+
+      setActiveHomeSection('home');
+    };
+
+    const onScrollOrResize = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateActiveSection);
+    };
+
+    const syncFromHash = () => {
+      if (window.location.hash === '#pricing') {
+        setActiveHomeSection('pricing');
+      } else if (window.location.hash === '#who-needs') {
+        setActiveHomeSection('who-needs');
+      } else {
+        updateActiveSection();
+      }
+    };
+
+    syncFromHash();
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    window.addEventListener('hashchange', syncFromHash);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('hashchange', syncFromHash);
+    };
+  }, [activeRoute, isSignedIn]);
+
+  const handleNavClick = (href: string) => {
+    setMobileOpen(false);
+    if (activeRoute !== 'home') return;
+
+    if (href === '/') {
+      setActiveHomeSection('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (href === '/#who-needs') {
+      setActiveHomeSection('who-needs');
+    } else if (href === '/#pricing') {
+      setActiveHomeSection('pricing');
+    }
+  };
 
   const signedOutLinks: NavItem[] = [
-    { href: '/', label: 'Home', icon: Home, active: activeRoute === 'home' },
-    { href: '/#who-needs', label: 'Who It Helps', icon: Sparkles, active: false },
-    { href: '/#pricing', label: 'Plans', icon: Tag, active: false },
+    {
+      href: '/',
+      label: 'Home',
+      icon: Home,
+      active: activeRoute === 'home' && activeHomeSection === 'home',
+    },
+    {
+      href: '/#who-needs',
+      label: 'Who It Helps',
+      icon: Sparkles,
+      active: activeRoute === 'home' && activeHomeSection === 'who-needs',
+    },
+    {
+      href: '/#pricing',
+      label: 'Plans',
+      icon: Tag,
+      active: activeRoute === 'home' && activeHomeSection === 'pricing',
+    },
     {
       href: '/privacy-policy',
       label: 'Privacy Policy',
@@ -88,24 +259,18 @@ function HeaderMarkup({
       icon: CheckSquare,
       active: activeRoute === 'tasks',
     },
-    {
-      href: '/profile',
-      label: 'Profile',
-      icon: User,
-      active: activeRoute === 'profile',
-    },
   ];
 
   const navLinks = isSignedIn ? signedInLinks : signedOutLinks;
 
   return (
     <>
-      <header className="bento-card sticky top-3 z-40 flex items-center justify-between gap-3 rounded-[24px] px-4 py-3 shadow-sm sm:px-6">
-        <Link href="/" className="group flex shrink-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#111116] text-white transition-transform duration-300 group-hover:rotate-45 dark:bg-white dark:text-[#0b0b0f]">
+      <header className="bento-card sticky top-3 z-40 flex items-center justify-between gap-4 rounded-[24px] px-5 py-3.5 shadow-sm sm:px-7">
+        <Link href="/" className="group flex shrink-0 items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#111116] text-white transition-transform duration-300 group-hover:rotate-45 dark:bg-white dark:text-[#0b0b0f]">
             <svg
-              width="18"
-              height="18"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="currentColor"
               aria-hidden="true"
@@ -119,10 +284,10 @@ function HeaderMarkup({
             </svg>
           </span>
           <div className="text-left leading-tight">
-            <span className="block text-[16px] font-bold tracking-tight sm:text-[17px]">
+            <span className="block text-[17px] font-bold tracking-tight sm:text-[18px]">
               BriefReady
             </span>
-            <span className="hidden font-mono text-[10px] uppercase tracking-widest text-muted sm:block">
+            <span className="hidden font-mono text-[10.5px] uppercase tracking-widest text-muted sm:block">
               Clarify First
             </span>
           </div>
@@ -130,7 +295,7 @@ function HeaderMarkup({
 
         <nav
           aria-label="Primary"
-          className="bg-subtle hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] p-1 md:flex"
+          className="bg-subtle hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] p-1.5 md:flex"
         >
           {navLinks.map((item) => {
             const Icon = item.icon;
@@ -138,35 +303,42 @@ function HeaderMarkup({
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={() => handleNavClick(item.href)}
                 prefetch={
                   item.href === '/dashboard' ||
                   item.href === '/projects' ||
-                  item.href === '/tasks' ||
-                  item.href === '/profile'
+                  item.href === '/tasks'
                     ? false
                     : undefined
                 }
                 aria-current={item.active ? 'page' : undefined}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-medium transition-all ${
+                className={`flex items-center gap-2 rounded-full px-4 py-2 text-[14px] font-medium transition-all ${
                   item.active
                     ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
                     : 'text-muted hover:text-[var(--text-main)]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <Icon className="h-4 w-4" aria-hidden="true" />
                 <span>{item.label}</span>
               </Link>
             );
           })}
+
+          {isSignedIn && (
+            <NavbarUserPill
+              clerkEnabled={clerkEnabled}
+              isClerkSignedIn={isClerkSignedIn}
+            />
+          )}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2.5">
           <ThemeToggle />
 
           {!isSignedIn && (
             <Link
               href="/sign-in"
-              className="hidden sm:inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2 text-[13.5px] font-semibold text-white transition-all hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#0b0b0f]"
+              className="hidden sm:inline-flex min-h-11 items-center gap-2 rounded-full bg-[#18181b] px-6 py-2.5 text-[14px] font-semibold text-white transition-all hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#0b0b0f]"
             >
               <span>Get started</span>
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -179,7 +351,7 @@ function HeaderMarkup({
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
             aria-controls="mobile-nav-drawer"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] md:hidden cursor-pointer"
+            className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-subtle)] md:hidden cursor-pointer"
           >
             {mobileOpen ? (
               <X className="h-4 w-4" aria-hidden="true" />
@@ -201,7 +373,7 @@ function HeaderMarkup({
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={() => setMobileOpen(false)}
+                onClick={() => handleNavClick(item.href)}
                 className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[14.5px] font-medium ${
                   item.active ? 'bg-subtle text-indigo-500' : 'text-muted'
                 }`}
@@ -212,7 +384,13 @@ function HeaderMarkup({
             );
           })}
 
-          {!isSignedIn && (
+          {isSignedIn ? (
+            <NavbarUserPill
+              clerkEnabled={clerkEnabled}
+              isClerkSignedIn={isClerkSignedIn}
+              mobile
+            />
+          ) : (
             <Link
               href="/sign-in"
               onClick={() => setMobileOpen(false)}
@@ -233,8 +411,17 @@ function ClerkSyncedHeader({
   isDemoSignedIn,
 }: Omit<SiteHeaderClientProps, 'clerkEnabled'>) {
   const { isSignedIn } = useAuth();
-  const resolvedSignedIn = isDemoSignedIn || (isSignedIn ?? initialClerkSignedIn);
-  return <HeaderMarkup activeRoute={activeRoute} isSignedIn={resolvedSignedIn} />;
+  const resolvedClerkSignedIn = Boolean(isSignedIn ?? initialClerkSignedIn);
+  const resolvedSignedIn = isDemoSignedIn || resolvedClerkSignedIn;
+
+  return (
+    <HeaderMarkup
+      activeRoute={activeRoute}
+      isSignedIn={resolvedSignedIn}
+      isClerkSignedIn={resolvedClerkSignedIn}
+      clerkEnabled
+    />
+  );
 }
 
 export function SiteHeaderClient({
@@ -257,6 +444,8 @@ export function SiteHeaderClient({
     <HeaderMarkup
       activeRoute={activeRoute}
       isSignedIn={isDemoSignedIn || initialClerkSignedIn}
+      isClerkSignedIn={initialClerkSignedIn}
+      clerkEnabled={false}
     />
   );
 }

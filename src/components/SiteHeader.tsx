@@ -41,8 +41,7 @@ export function SiteHeader({ clerkEnabled, activeRoute }: SiteHeaderProps) {
   const initialFallbackSignedIn =
     activeRoute === 'dashboard' ||
     activeRoute === 'projects' ||
-    activeRoute === 'tasks' ||
-    activeRoute === 'profile';
+    activeRoute === 'tasks';
 
   return (
     <Suspense

@@ -1,10 +1,12 @@
 import { eq } from 'drizzle-orm';
 import { getDb, type DbClient } from '@/db';
 import {
+  activityEvents,
   briefItems,
   briefVersions,
   clarificationLinks,
   clarificationQuestions,
+  projectMessages,
   projects,
   tasks,
   type BriefSnapshot,
@@ -40,9 +42,12 @@ export async function seedDemoWorkspaceProjects(
   const db = executor ?? getDb();
 
   await db.transaction(async (tx) => {
+    await tx.delete(activityEvents).where(eq(activityEvents.workspaceId, workspaceId));
     await tx.delete(projects).where(eq(projects.workspaceId, workspaceId));
 
     const now = new Date();
+    const minutesAgo = (m: number) => new Date(now.getTime() - m * 60 * 1000);
+    const hoursAgo = (h: number) => new Date(now.getTime() - h * 60 * 60 * 1000);
     const daysFromNow = (d: number) =>
       new Date(now.getTime() + d * 24 * 60 * 60 * 1000);
 
@@ -314,11 +319,12 @@ export async function seedDemoWorkspaceProjects(
       diffJson: null,
     });
 
+    const p2Token = newClarificationToken();
     const p2LinkId = newId();
     await tx.insert(clarificationLinks).values({
       id: p2LinkId,
       projectId: p2Id,
-      token: newClarificationToken(),
+      token: p2Token,
       roundNumber: 1,
       status: 'active',
       introMessage:
@@ -568,6 +574,147 @@ export async function seedDemoWorkspaceProjects(
         estimatedHours: 5,
         dueDate: daysFromNow(6),
         position: 3,
+      },
+    ]);
+
+    const p3LinkId = newId();
+    const p3Token = newClarificationToken();
+    await tx.insert(clarificationLinks).values({
+      id: p3LinkId,
+      projectId: p3Id,
+      token: p3Token,
+      roundNumber: 1,
+      status: 'submitted',
+      introMessage:
+        'Hi Marcus — could you confirm your target completion date and staging/Figma access timing so we can lock the build window?',
+      clientNote: 'Both confirmed — excited to start!',
+      submittedAt: minutesAgo(35),
+      expiresAt: daysFromNow(7),
+    });
+
+    await tx.insert(clarificationQuestions).values([
+      {
+        id: newId(),
+        linkId: p3LinkId,
+        briefItemId: p3Items[1].id,
+        priorityOrder: 1,
+        questionText: 'What exact calendar date should optimization go live?',
+        whyItMatters: 'Prevents milestone drift around campaign traffic.',
+        answerText: 'Target completion is Jan 12 before our promo newsletter.',
+        answerClarity: 'confirmed',
+        answeredAt: minutesAgo(35),
+      },
+      {
+        id: newId(),
+        linkId: p3LinkId,
+        briefItemId: p3Items[3].id,
+        priorityOrder: 2,
+        questionText: 'When will Shopify staging credentials and Figma specs be ready?',
+        whyItMatters: 'Avoids blocked engineering days waiting on store access.',
+        answerText: 'Staging store access and Figma specs are ready today.',
+        answerClarity: 'confirmed',
+        answeredAt: minutesAgo(35),
+      },
+    ]);
+
+    await tx.insert(projectMessages).values([
+      {
+        id: newId(),
+        projectId: p1Id,
+        role: 'freelancer',
+        messageKind: 'intake_note',
+        content: p1Raw,
+        createdAt: hoursAgo(6),
+      },
+      {
+        id: newId(),
+        projectId: p1Id,
+        role: 'assistant',
+        messageKind: 'ai_analysis',
+        content:
+          'Flagged High Risk (94/100): ~$400 conflicts with a 28–40h full-stack build (auth + dashboard + Stripe), deadline "ASAP / this Friday" is vague, and logo/copy ownership is undecided. Recommend clarifying MVP scope before quoting.',
+        createdAt: hoursAgo(6),
+      },
+      {
+        id: newId(),
+        projectId: p2Id,
+        role: 'freelancer',
+        messageKind: 'intake_note',
+        content: p2Raw,
+        createdAt: hoursAgo(3),
+      },
+      {
+        id: newId(),
+        projectId: p2Id,
+        role: 'assistant',
+        messageKind: 'ai_analysis',
+        content: `Confirmed Next.js landing + PostHog scope. Generated 4 clarification questions and live link /q/${p2Token} for Elena Vance to lock launch date and pricing copy.`,
+        createdAt: hoursAgo(3),
+      },
+      {
+        id: newId(),
+        projectId: p3Id,
+        role: 'freelancer',
+        messageKind: 'intake_note',
+        content: p3Raw,
+        createdAt: hoursAgo(18),
+      },
+      {
+        id: newId(),
+        projectId: p3Id,
+        role: 'assistant',
+        messageKind: 'client_reply_summary',
+        content:
+          'Client Marcus Chen submitted Round 1 answers: locked delivery for Jan 12 and confirmed staging + Figma access. Brief promoted to v2 (Ready to Build, 16h committed).',
+        createdAt: minutesAgo(34),
+      },
+    ]);
+
+    await tx.insert(activityEvents).values([
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p3Id,
+        eventType: 'task_completed',
+        title: 'Completed: Run baseline Lighthouse & Web Vitals trace',
+        detail: 'Checkout Speed & CWV Optimization · 3h done',
+        createdAt: minutesAgo(14),
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p3Id,
+        eventType: 'client_replied',
+        title: 'Marcus Chen replied via clarification link',
+        detail: '2 questions confirmed → Brief updated v1 → v2 (Delivery Jan 12)',
+        createdAt: minutesAgo(35),
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p3Id,
+        eventType: 'scope_committed',
+        title: 'Scope committed for Checkout Speed & CWV Optimization',
+        detail: '16h reserved · $1,200 fixed budget locked',
+        createdAt: minutesAgo(34),
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p2Id,
+        eventType: 'link_generated',
+        title: `Clarification link sent to Elena Vance`,
+        detail: `4 questions open on /q/${p2Token} · Launch date & tiers pending`,
+        createdAt: hoursAgo(3),
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p1Id,
+        eventType: 'gaps_flagged',
+        title: 'High-risk brief flagged: Modern Business Site + Payments',
+        detail: 'Priority 94 · Budget (~$400) vs full-stack scope contradiction',
+        createdAt: hoursAgo(6),
       },
     ]);
   });

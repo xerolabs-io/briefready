@@ -2,7 +2,7 @@ import { SignUp } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { DemoStartButton } from '@/components/DemoStartButton';
+import { DemoAccessCard } from '@/components/DemoAccessCard';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
@@ -10,7 +10,7 @@ import { hasClerkPublicConfig } from '@/lib/clerk-config';
 export const metadata: Metadata = {
   title: 'Create Account',
   description:
-    'Create your BriefReady workspace with Google or launch an isolated Judge Demo workspace.',
+    'Create your BriefReady workspace with Google or launch an isolated live demo workspace.',
 };
 
 export default function SignUpPage() {
@@ -45,8 +45,8 @@ export default function SignUpPage() {
                 </h1>
                 <p className="mt-2 text-sm text-muted">
                   Add your Clerk keys to <code>.env</code> to enable account
-                  creation with Google, or enter the isolated Judge Demo
-                  workspace.
+                  creation with Google, or explore the isolated demo workspace
+                  beside this card.
                 </p>
                 <Link
                   href="/"
@@ -58,24 +58,7 @@ export default function SignUpPage() {
             )}
           </div>
 
-          <aside className="bento-card w-full max-w-md rounded-[28px] border-indigo-500/25 p-7">
-            <p className="font-mono text-xs font-semibold uppercase tracking-wide text-indigo-500">
-              Hackathon Judge Access
-            </p>
-            <h2 className="mt-2 text-xl font-bold tracking-tight">
-              Skip Sign-Up with Demo Mode
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">
-              Explore the full workspace backed by Neon DB with 3 pre-seeded
-              client briefs and a live clarification link.
-            </p>
-            <div className="mt-6">
-              <DemoStartButton
-                label="Enter Judge Demo Workspace"
-                variant="primary"
-              />
-            </div>
-          </aside>
+          <DemoAccessCard mode="sign-up" />
         </main>
 
         <SiteFooter />

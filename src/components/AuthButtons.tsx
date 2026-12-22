@@ -17,9 +17,9 @@ export function HeroAuthCta({ clerkEnabled }: AuthProps) {
     return (
       <Link
         href="/sign-in"
-        className="inline-flex min-h-11 items-center gap-2.5 rounded-full bg-[#18181b] px-7 py-3 text-[14.5px] font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-white dark:text-[#0b0b0f]"
+        className="inline-flex min-h-12 items-center gap-2.5 rounded-full bg-[#18181b] px-7 py-3.5 text-[15px] font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-white dark:text-[#0b0b0f]"
       >
-        <span>Get Started with Google</span>
+        <span>Get started</span>
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </Link>
     );
@@ -31,9 +31,9 @@ export function HeroAuthCta({ clerkEnabled }: AuthProps) {
         <SignInButton mode="redirect" forceRedirectUrl="/dashboard">
           <button
             type="button"
-            className="inline-flex min-h-11 items-center gap-2.5 rounded-full bg-[#18181b] px-7 py-3 text-[14.5px] font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+            className="inline-flex min-h-12 items-center gap-2.5 rounded-full bg-[#18181b] px-7 py-3.5 text-[15px] font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
           >
-            <span>Get Started with Google</span>
+            <span>Get started</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </SignInButton>
@@ -41,9 +41,9 @@ export function HeroAuthCta({ clerkEnabled }: AuthProps) {
       <Show when="signed-in">
         <Link
           href="/dashboard"
-          className="inline-flex min-h-11 items-center gap-2.5 rounded-full bg-[#18181b] px-7 py-3 text-[14.5px] font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-white dark:text-[#0b0b0f]"
+          className="inline-flex min-h-12 items-center gap-2.5 rounded-full bg-[#18181b] px-7 py-3.5 text-[15px] font-semibold text-white transition-all hover:-translate-y-0.5 hover:shadow-lg dark:bg-white dark:text-[#0b0b0f]"
         >
-          <span>Open Workspace</span>
+          <span>Open workspace</span>
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       </Show>

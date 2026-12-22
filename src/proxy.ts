@@ -7,7 +7,6 @@ const isProtectedPage = createRouteMatcher([
   '/dashboard(.*)',
   '/projects(.*)',
   '/tasks(.*)',
-  '/profile(.*)',
 ]);
 const isProtectedApi = createRouteMatcher([
   '/api/workspace(.*)',
