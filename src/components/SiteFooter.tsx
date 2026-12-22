@@ -11,16 +11,22 @@ export function SiteFooter() {
           Home
         </Link>
         <Link
+          href="/privacy-policy"
+          className="transition-colors hover:text-[var(--text-main)]"
+        >
+          Privacy Policy
+        </Link>
+        <Link
+          href="/roadmap"
+          className="transition-colors hover:text-[var(--text-main)]"
+        >
+          Roadmap
+        </Link>
+        <Link
           href="/dashboard"
           className="transition-colors hover:text-[var(--text-main)]"
         >
           Dashboard
-        </Link>
-        <Link
-          href="/sign-in"
-          className="transition-colors hover:text-[var(--text-main)]"
-        >
-          Sign In
         </Link>
       </nav>
     </footer>

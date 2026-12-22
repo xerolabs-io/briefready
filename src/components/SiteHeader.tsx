@@ -1,149 +1,64 @@
-'use client';
-
-import { CheckSquare, Home, LayoutDashboard, Menu, Sparkles, X } from 'lucide-react';
-import Link from 'next/link';
-import { useState } from 'react';
-import { NavAuthActions } from '@/components/AuthButtons';
-import { DemoStartButton } from '@/components/DemoStartButton';
-import { ThemeToggle } from '@/components/ThemeToggle';
+import { auth } from '@clerk/nextjs/server';
+import { cookies } from 'next/headers';
+import { Suspense } from 'react';
+import {
+  SiteHeaderClient,
+  type NavActiveRoute,
+} from '@/components/SiteHeaderClient';
+import { hasClerkServerConfig } from '@/lib/clerk-config';
+import { DEMO_COOKIE_NAME, verifyDemoCookieValue } from '@/lib/demo-cookie';
 
 interface SiteHeaderProps {
   clerkEnabled: boolean;
-  activeRoute?: 'home' | 'dashboard';
+  activeRoute?: NavActiveRoute;
+}
+
+async function ResolvedSiteHeader({
+  clerkEnabled,
+  activeRoute,
+}: SiteHeaderProps) {
+  let clerkSignedIn = false;
+  if (clerkEnabled && hasClerkServerConfig()) {
+    const { userId } = await auth();
+    clerkSignedIn = Boolean(userId);
+  }
+
+  const cookieStore = await cookies();
+  const demoCookie = cookieStore.get(DEMO_COOKIE_NAME)?.value;
+  const demoVerified = await verifyDemoCookieValue(demoCookie);
+
+  return (
+    <SiteHeaderClient
+      activeRoute={activeRoute}
+      clerkEnabled={clerkEnabled}
+      initialClerkSignedIn={clerkSignedIn}
+      isDemoSignedIn={Boolean(demoVerified)}
+    />
+  );
 }
 
 export function SiteHeader({ clerkEnabled, activeRoute }: SiteHeaderProps) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-
-  const navLinks = [
-    { href: '/', label: 'Home', icon: Home, active: activeRoute === 'home' },
-    {
-      href: '/#who-needs',
-      label: 'Who It Helps',
-      icon: Sparkles,
-      active: false,
-    },
-    {
-      href: '/#checklist',
-      label: 'Checklist',
-      icon: CheckSquare,
-      active: false,
-    },
-    {
-      href: '/dashboard',
-      label: 'Dashboard',
-      icon: LayoutDashboard,
-      active: activeRoute === 'dashboard',
-    },
-  ];
+  const initialFallbackSignedIn =
+    activeRoute === 'dashboard' ||
+    activeRoute === 'projects' ||
+    activeRoute === 'tasks' ||
+    activeRoute === 'profile';
 
   return (
-    <>
-      <header className="bento-card sticky top-3 z-40 flex items-center justify-between gap-3 rounded-[24px] px-4 py-3 shadow-sm sm:px-6">
-        <Link href="/" className="group flex shrink-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#111116] text-white transition-transform duration-300 group-hover:rotate-45 dark:bg-white dark:text-[#0b0b0f]">
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <circle cx="7.5" cy="7.5" r="3.5" />
-              <circle cx="16.5" cy="7.5" r="3.5" />
-              <circle cx="7.5" cy="16.5" r="3.5" />
-              <circle cx="16.5" cy="16.5" r="3.5" />
-              <rect x="8.5" y="10.5" width="7" height="3" rx="1.5" />
-              <rect x="10.5" y="8.5" width="3" height="7" rx="1.5" />
-            </svg>
-          </span>
-          <div className="text-left leading-tight">
-            <span className="block text-[16px] font-bold tracking-tight sm:text-[17px]">
-              BriefReady
-            </span>
-            <span className="hidden font-mono text-[10px] uppercase tracking-widest text-muted sm:block">
-              Clarify First
-            </span>
-          </div>
-        </Link>
-
-        <nav
-          aria-label="Primary"
-          className="bg-subtle hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] p-1 md:flex"
-        >
-          {navLinks.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                prefetch={item.href === '/dashboard' ? false : undefined}
-                aria-current={item.active ? 'page' : undefined}
-                className={`flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13.5px] font-medium transition-all ${
-                  item.active
-                    ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
-                    : 'text-muted hover:text-[var(--text-main)]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <DemoStartButton label="Live Demo" variant="nav" />
-          <ThemeToggle />
-          <NavAuthActions clerkEnabled={clerkEnabled} />
-
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={mobileOpen}
-            aria-controls="mobile-nav-drawer"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] md:hidden cursor-pointer"
-          >
-            {mobileOpen ? (
-              <X className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Menu className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-      </header>
-
-      {mobileOpen && (
-        <div
-          id="mobile-nav-drawer"
-          className="bento-card flex flex-col gap-1.5 rounded-[22px] p-3 shadow-lg md:hidden"
-        >
-          {navLinks.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[14.5px] font-medium ${
-                  item.active ? 'bg-subtle text-indigo-500' : 'text-muted'
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-          <Link
-            href="/sign-in"
-            onClick={() => setMobileOpen(false)}
-            className="mt-1 inline-flex w-full items-center justify-center rounded-full bg-[#18181b] py-2.5 text-[14px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f]"
-          >
-            Get started
-          </Link>
-        </div>
-      )}
-    </>
+    <Suspense
+      fallback={
+        <SiteHeaderClient
+          activeRoute={activeRoute}
+          clerkEnabled={false}
+          initialClerkSignedIn={false}
+          isDemoSignedIn={initialFallbackSignedIn}
+        />
+      }
+    >
+      <ResolvedSiteHeader
+        clerkEnabled={clerkEnabled}
+        activeRoute={activeRoute}
+      />
+    </Suspense>
   );
 }

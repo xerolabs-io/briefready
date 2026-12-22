@@ -198,7 +198,7 @@ export default function ProjectDetailPage({
   return (
     <div className="min-h-screen p-3 sm:p-4 lg:p-5">
       <div className="mx-auto max-w-[1440px] space-y-3 sm:space-y-4">
-        <SiteHeader clerkEnabled={clerkEnabled} activeRoute="dashboard" />
+        <SiteHeader clerkEnabled={clerkEnabled} activeRoute="projects" />
         <main className="space-y-3 sm:space-y-4">
           <Suspense
             fallback={

@@ -3,7 +3,12 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server
 import { hasClerkServerConfig } from '@/lib/clerk-config';
 import { DEMO_COOKIE_NAME, verifyDemoCookieValue } from '@/lib/demo-cookie';
 
-const isProtectedPage = createRouteMatcher(['/dashboard(.*)', '/projects(.*)']);
+const isProtectedPage = createRouteMatcher([
+  '/dashboard(.*)',
+  '/projects(.*)',
+  '/tasks(.*)',
+  '/profile(.*)',
+]);
 const isProtectedApi = createRouteMatcher([
   '/api/workspace(.*)',
   '/api/projects(.*)',
