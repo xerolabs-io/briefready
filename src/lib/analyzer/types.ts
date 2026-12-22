@@ -11,35 +11,49 @@ export const briefItemCategorySchema = z.enum([
 
 export const aiExtractedItemSchema = z.object({
   category: briefItemCategorySchema,
-  fieldKey: z.string().trim().min(1).max(64).nullable().optional(),
+  fieldKey: z.string().trim().min(1).max(64).nullish(),
   label: z.string().trim().min(2).max(140),
   value: z.string().trim().min(1).max(500),
   status: briefItemStatusSchema,
-  verbatimQuote: z.string().trim().max(400).nullable().optional(),
+  verbatimQuote: z.string().trim().max(400).nullish(),
 });
 
 export const aiQuestionSchema = z.object({
   questionText: z.string().trim().min(5).max(320),
-  whyItMatters: z.string().trim().min(3).max(240),
-  linkedFieldKey: z.string().trim().max(64).nullable().optional(),
-  priorityOrder: z.number().int().min(1).max(5),
+  whyItMatters: z
+    .string()
+    .trim()
+    .min(3)
+    .max(240)
+    .nullish()
+    .transform((v) => v ?? 'Resolves open project risk.'),
+  linkedFieldKey: z.string().trim().max(64).nullish(),
+  priorityOrder: z.coerce
+    .number()
+    .transform((n) => Math.min(5, Math.max(1, Math.round(n)))),
 });
 
 export const aiTaskSchema = z.object({
   title: z.string().trim().min(3).max(180),
   status: z.enum(['ready_to_start', 'blocked_waiting_on_client']),
-  estimatedHours: z.number().int().min(1).max(120),
-  linkedFieldKey: z.string().trim().max(64).nullable().optional(),
+  estimatedHours: z.coerce
+    .number()
+    .transform((n) => Math.min(120, Math.max(1, Math.round(n)))),
+  linkedFieldKey: z.string().trim().max(64).nullish(),
 });
 
 export const aiAnalysisPayloadSchema = z.object({
   title: z.string().trim().min(2).max(120),
-  clientName: z.string().trim().min(1).max(100).optional(),
+  clientName: z.string().trim().min(1).max(100).nullish(),
   summary: z.string().trim().min(10).max(600),
   deadlineText: z.string().trim().min(1).max(160),
   budgetText: z.string().trim().min(1).max(160),
-  estimatedHoursMin: z.number().int().min(1).max(500),
-  estimatedHoursMax: z.number().int().min(1).max(500),
+  estimatedHoursMin: z.coerce
+    .number()
+    .transform((n) => Math.min(500, Math.max(1, Math.round(n)))),
+  estimatedHoursMax: z.coerce
+    .number()
+    .transform((n) => Math.min(500, Math.max(1, Math.round(n)))),
   items: z.array(aiExtractedItemSchema).min(1).max(20),
   questions: z.array(aiQuestionSchema).max(5),
   tasks: z.array(aiTaskSchema).max(10),

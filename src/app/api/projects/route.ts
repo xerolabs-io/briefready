@@ -1,0 +1,134 @@
+import { desc, eq, inArray } from 'drizzle-orm';
+import type { NextRequest } from 'next/server';
+import { z } from 'zod';
+import { getDb } from '@/db';
+import { briefItems, clarificationLinks, projects } from '@/db/schema';
+import { createAnalyzedProject } from '@/lib/projects/create-project';
+import { getWorkspaceContext } from '@/lib/workspace';
+
+const createProjectSchema = z.object({
+  rawMessage: z
+    .string()
+    .trim()
+    .min(12, 'Paste at least 12 characters of client message text.')
+    .max(8000, 'Message is too long (max 8000 characters).'),
+  clientName: z.string().trim().max(100).optional(),
+  title: z.string().trim().max(120).optional(),
+});
+
+export async function GET(request: NextRequest) {
+  const ctx = await getWorkspaceContext();
+  if (!ctx) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const statusFilter = request.nextUrl.searchParams.get('status') ?? 'all';
+  const search = (request.nextUrl.searchParams.get('q') ?? '').trim().toLowerCase();
+
+  const db = getDb();
+  const allProjects = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.workspaceId, ctx.workspace.id))
+    .orderBy(desc(projects.priorityScore), desc(projects.createdAt));
+
+  const projectIds = allProjects.map((p) => p.id);
+  const [items, links] = projectIds.length
+    ? await Promise.all([
+        db
+          .select()
+          .from(briefItems)
+          .where(inArray(briefItems.projectId, projectIds)),
+        db
+          .select()
+          .from(clarificationLinks)
+          .where(inArray(clarificationLinks.projectId, projectIds)),
+      ])
+    : [[], []];
+
+  const enriched = allProjects
+    .filter((p) => {
+      if (statusFilter !== 'all' && p.triageStatus !== statusFilter) {
+        return false;
+      }
+      if (search) {
+        const hay = `${p.title} ${p.clientName} ${p.rawMessage}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    })
+    .map((p) => {
+      const pItems = items.filter((i) => i.projectId === p.id);
+      const activeLink = links.find(
+        (l) => l.projectId === p.id && l.status === 'active',
+      );
+      return {
+        ...p,
+        counts: {
+          confirmed: pItems.filter((i) => i.status === 'confirmed').length,
+          unclear: pItems.filter((i) => i.status === 'unclear').length,
+          missing: pItems.filter((i) => i.status === 'missing').length,
+          contradictions: pItems.filter((i) => i.category === 'contradiction')
+            .length,
+        },
+        activeLinkToken: activeLink?.token ?? null,
+      };
+    });
+
+  const committedHours = allProjects
+    .filter(
+      (p) =>
+        p.isCommitted &&
+        p.triageStatus !== 'completed' &&
+        p.triageStatus !== 'archived',
+    )
+    .reduce(
+      (sum, p) => sum + (p.estimatedHoursMax ?? p.estimatedHoursMin ?? 0),
+      0,
+    );
+
+  return Response.json({
+    projects: enriched,
+    capacity: {
+      committedHours,
+      weeklyCapacityHours: ctx.workspace.weeklyCapacityHours,
+    },
+  });
+}
+
+export async function POST(request: Request) {
+  const ctx = await getWorkspaceContext();
+  if (!ctx) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const body = await request.json().catch(() => null);
+  const parsed = createProjectSchema.safeParse(body);
+  if (!parsed.success) {
+    return Response.json(
+      {
+        error:
+          parsed.error.issues[0]?.message || 'Invalid client brief payload.',
+        details: parsed.error.flatten(),
+      },
+      { status: 400 },
+    );
+  }
+
+  const result = await createAnalyzedProject({
+    workspaceId: ctx.workspace.id,
+    rawMessage: parsed.data.rawMessage,
+    clientName: parsed.data.clientName,
+    title: parsed.data.title,
+    sourceChannel: 'paste',
+  });
+
+  return Response.json(
+    {
+      project: result.project,
+      activeLinkToken: result.activeLink?.token ?? null,
+      providerUsed: result.analysis.providerUsed,
+    },
+    { status: 201 },
+  );
+}
