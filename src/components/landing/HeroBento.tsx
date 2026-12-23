@@ -26,11 +26,6 @@ export function HeroBento({ clerkEnabled }: HeroBentoProps) {
       <div className="flex flex-col gap-3 sm:gap-4 lg:col-span-6">
         <SpotlightCard className="bento-card flex min-h-[420px] flex-1 flex-col justify-between rounded-[28px] p-8 sm:p-11 lg:min-h-[500px] lg:p-12">
           <div className="relative z-10 space-y-6">
-            <div className="bg-subtle inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] px-4 py-1.5 text-[12.5px] font-medium text-muted">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-              <span>BriefReady v3.0 &middot; Clarify Before You Commit</span>
-            </div>
-
             <h1
               id="hero-heading"
               className="text-[36px] leading-[1.08] font-semibold tracking-[-0.035em] sm:text-[48px] xl:text-[56px]"

@@ -241,7 +241,7 @@ export function WhoNeedsAndChecklistSection() {
               </div>
             </div>
 
-            <ul className="max-h-[270px] space-y-2.5 overflow-y-auto pr-1">
+            <ul className="subtle-scrollbar max-h-[270px] space-y-2.5 overflow-y-auto pr-1.5">
               {currentList.map((item) => (
                 <li
                   key={item.id}

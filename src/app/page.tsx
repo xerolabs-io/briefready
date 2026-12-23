@@ -60,7 +60,7 @@ export default function HomePage() {
         <main className="animate-fade-in space-y-4 sm:space-y-5">
           <HeroBento clerkEnabled={clerkEnabled} />
           <WhoNeedsAndChecklistSection />
-          <PricingSection clerkEnabled={clerkEnabled} />
+          <PricingSection />
         </main>
 
         <SiteFooter />

@@ -1,58 +1,81 @@
 'use client';
 
-import { PricingTable } from '@clerk/nextjs';
-import { CreditCard } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 import Link from 'next/link';
-import { useMemo } from 'react';
-import {
-  getClerkThemeVariables,
-  useIsDarkTheme,
-} from '@/lib/clerk-appearance';
+import { useState } from 'react';
+import { SpotlightCard } from '@/components/SpotlightCard';
 
-interface PricingSectionProps {
-  clerkEnabled: boolean;
+type BillingCycle = 'monthly' | 'annual';
+
+interface PlanTier {
+  id: string;
+  name: string;
+  badge?: string;
+  monthlyPrice: string;
+  annualPrice: string;
+  description: string;
+  features: string[];
+  ctaLabel: string;
+  ctaHref: string;
+  featured?: boolean;
 }
 
-export function PricingSection({ clerkEnabled }: PricingSectionProps) {
-  const isDark = useIsDarkTheme();
+const PLANS: PlanTier[] = [
+  {
+    id: 'starter',
+    name: 'Starter',
+    monthlyPrice: '$0',
+    annualPrice: '$0',
+    description:
+      'For solo freelancers turning messy client messages into clear briefs.',
+    features: [
+      'Up to 3 active client projects',
+      'Hybrid AI & verbatim quote receipts',
+      'One-time /q/<token> clarification links',
+      'List & Kanban tasks + Workspace Notes',
+    ],
+    ctaLabel: 'Start free',
+    ctaHref: '/sign-up',
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    badge: 'Popular',
+    monthlyPrice: '$1.99',
+    annualPrice: '$1.49',
+    description:
+      'Full AI copilot, batch intake, and client-ready agreements for busy freelancers.',
+    features: [
+      'Unlimited active client projects',
+      'Batch multi-paste & CSV triage import',
+      'AI Assistant with Agreement & Proposal PDFs',
+      'Weekly Schedule Fit & brief version diffs',
+    ],
+    ctaLabel: 'Get started with Pro',
+    ctaHref: '/sign-up',
+    featured: true,
+  },
+  {
+    id: 'studio',
+    name: 'Studio',
+    badge: 'Round 3',
+    monthlyPrice: '$12',
+    annualPrice: '$10',
+    description:
+      'Built for small dev teams and multi-seat agencies balancing shared capacity.',
+    features: [
+      'Multi-seat agency workspaces & roles',
+      'Team workload & capacity delegation',
+      'In-app agreement editor & client e-sign',
+      'Pasted-reply diffs & 48h auto follow-ups',
+    ],
+    ctaLabel: 'View on Roadmap',
+    ctaHref: '/roadmap',
+  },
+];
 
-  const appearance = useMemo(() => {
-    const variables = getClerkThemeVariables(isDark, 'contrast');
-
-    const ctaClasses =
-      'w-full rounded-full bg-[#18181b] text-white hover:bg-black dark:bg-white dark:text-[#0b0b0f] dark:hover:bg-zinc-200 font-semibold text-[13.5px] py-2.5 shadow-none transition-all cursor-pointer';
-
-    return {
-      variables,
-      elements: {
-        rootBox: 'w-full',
-        pricingTable: 'gap-4',
-        pricingTableCard:
-          'rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-main)] shadow-none transition-all duration-300 hover:border-indigo-500/40',
-        pricingTableCardHeader:
-          'border-b border-[var(--border-subtle)] bg-transparent px-6 pt-6 pb-4 text-[var(--text-main)]',
-        pricingTableCardTitle:
-          'text-[16px] font-semibold tracking-tight text-[var(--text-main)]',
-        pricingTableCardDescription:
-          'text-[13.5px] leading-relaxed text-[var(--text-muted)]',
-        pricingTableCardFee:
-          'text-[36px] font-semibold tracking-tight text-[var(--text-main)]',
-        pricingTableCardFeePeriod:
-          'font-mono text-[13px] text-[var(--text-muted)]',
-        pricingTableCardBody: 'px-6 py-5 text-[var(--text-main)]',
-        pricingTableCardFeatures: 'space-y-2.5 text-[var(--text-main)]',
-        pricingTableCardFeaturesListItem:
-          'text-[13.5px] text-[var(--text-main)]',
-        pricingTableCardFooter:
-          'border-t border-[var(--border-subtle)] bg-transparent px-6 pt-4 pb-6',
-        pricingTableCardActionButton: ctaClasses,
-        pricingTableCardButton: ctaClasses,
-        badge:
-          'rounded-full border border-indigo-500/25 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300',
-      },
-      checkoutVariables: variables,
-    };
-  }, [isDark]);
+export function PricingSection() {
+  const [billing, setBilling] = useState<BillingCycle>('monthly');
 
   return (
     <section
@@ -62,67 +85,158 @@ export function PricingSection({ clerkEnabled }: PricingSectionProps) {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <span className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.18em] text-indigo-500">
-            Plans &amp; Billing
+            Plans &amp; Pricing
           </span>
           <h2 className="mt-0.5 text-[28px] font-semibold tracking-tight sm:text-[34px]">
             Transparent plans, built to scale
           </h2>
           <p className="mt-1.5 max-w-xl text-[14px] leading-relaxed text-muted">
-            Subscribe, switch billing cycles, or upgrade your workspace capacity
-            instantly via Clerk Billing.
+            Start free on real client briefs, or unlock unlimited projects and
+            AI-drafted scope agreements as your workload grows.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 self-start rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-1.5">
-          <CreditCard className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Powered by Clerk Billing
-          </span>
+        <div
+          role="group"
+          aria-label="Billing cycle"
+          className="bg-subtle inline-flex items-center self-start rounded-full border border-[var(--border-subtle)] p-1"
+        >
+          <button
+            type="button"
+            onClick={() => setBilling('monthly')}
+            className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition-all cursor-pointer ${
+              billing === 'monthly'
+                ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1e2030]'
+                : 'text-muted hover:text-[var(--text-main)]'
+            }`}
+          >
+            Monthly
+          </button>
+          <button
+            type="button"
+            onClick={() => setBilling('annual')}
+            className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition-all cursor-pointer ${
+              billing === 'annual'
+                ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1e2030]'
+                : 'text-muted hover:text-[var(--text-main)]'
+            }`}
+          >
+            Annual{' '}
+            <span className="font-semibold text-emerald-500">-25%</span>
+          </button>
         </div>
       </div>
 
-      {clerkEnabled ? (
-        <div className="briefready-clerk-pricing">
-          <PricingTable
-            newSubscriptionRedirectUrl="/dashboard"
-            ctaPosition="bottom"
-            appearance={{
-              variables: appearance.variables,
-              elements: appearance.elements,
-            }}
-            checkoutProps={{
-              appearance: {
-                variables: appearance.checkoutVariables,
-                elements: {
-                  drawerContent:
-                    'border-l border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-main)]',
-                  card: 'rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-main)] shadow-xl',
-                  formButtonPrimary:
-                    'rounded-full bg-[#18181b] font-semibold text-white hover:bg-black dark:bg-white dark:text-[#0b0b0f] dark:hover:bg-zinc-200 shadow-none',
-                },
-              },
-            }}
-          />
-        </div>
-      ) : (
-        <div className="bg-subtle flex flex-col items-start justify-between gap-4 rounded-[22px] border border-[var(--border-subtle)] p-6 sm:flex-row sm:items-center">
-          <div>
-            <div className="text-[15px] font-semibold">
-              Clerk Billing is ready once keys are connected
-            </div>
-            <p className="mt-1 text-[13px] text-muted">
-              Add your Clerk publishable &amp; secret keys and enable Billing in the
-              Clerk Dashboard to render live subscription plans here.
-            </p>
-          </div>
-          <Link
-            href="/sign-in"
-            className="shrink-0 rounded-full bg-[#18181b] px-5 py-2.5 text-[13px] font-semibold text-white transition-colors hover:bg-black dark:bg-white dark:text-[#0b0b0f] dark:hover:bg-zinc-200"
-          >
-            Get started
-          </Link>
-        </div>
-      )}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {PLANS.map((plan) => {
+          const price =
+            billing === 'monthly' ? plan.monthlyPrice : plan.annualPrice;
+
+          if (plan.featured) {
+            return (
+              <SpotlightCard
+                key={plan.id}
+                className="flex flex-col justify-between rounded-[24px] bg-[#12131a] p-6 text-white shadow-xl ring-1 ring-white/10"
+              >
+                <div className="relative z-10">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[14px] font-semibold text-indigo-300">
+                      {plan.name}
+                    </span>
+                    {plan.badge && (
+                      <span className="rounded-full bg-indigo-500/25 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-indigo-200">
+                        {plan.badge}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex items-baseline gap-1">
+                    <span className="text-[38px] font-semibold tracking-tight">
+                      {price}
+                    </span>
+                    <span className="text-[14px] text-white/60">/mo</span>
+                  </div>
+
+                  <p className="mt-2 text-[13.5px] leading-relaxed text-white/75">
+                    {plan.description}
+                  </p>
+
+                  <ul className="mt-5 space-y-2.5 text-[13.5px] text-white/90">
+                    {plan.features.map((feature) => (
+                      <li key={feature} className="flex items-start gap-2.5">
+                        <Check
+                          className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400"
+                          aria-hidden="true"
+                        />
+                        <span>{feature}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <Link
+                  href={plan.ctaHref}
+                  className="relative z-10 mt-6 inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-white py-2.5 text-[13.5px] font-semibold text-[#0b0b0f] transition-colors hover:bg-zinc-200"
+                >
+                  <span>{plan.ctaLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </SpotlightCard>
+            );
+          }
+
+          return (
+            <SpotlightCard
+              key={plan.id}
+              className="bg-subtle/40 flex flex-col justify-between rounded-[24px] border border-[var(--border-subtle)] p-6"
+            >
+              <div className="relative z-10">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[14px] font-semibold text-muted">
+                    {plan.name}
+                  </span>
+                  {plan.badge && (
+                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+                      {plan.badge}
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-3 flex items-baseline gap-1">
+                  <span className="text-[38px] font-semibold tracking-tight">
+                    {price}
+                  </span>
+                  <span className="text-[14px] text-muted">/mo</span>
+                </div>
+
+                <p className="mt-2 text-[13.5px] leading-relaxed text-muted">
+                  {plan.description}
+                </p>
+
+                <ul className="mt-5 space-y-2.5 text-[13.5px]">
+                  {plan.features.map((feature) => (
+                    <li key={feature} className="flex items-start gap-2.5">
+                      <Check
+                        className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500"
+                        aria-hidden="true"
+                      />
+                      <span>{feature}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <Link
+                href={plan.ctaHref}
+                className="relative z-10 mt-6 inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] py-2.5 text-[13.5px] font-semibold text-[var(--text-main)] transition-colors hover:border-indigo-500/40"
+              >
+                <span>{plan.ctaLabel}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </SpotlightCard>
+          );
+        })}
+      </div>
     </section>
   );
 }

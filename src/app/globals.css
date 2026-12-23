@@ -244,113 +244,6 @@ html.dark .dash-grid-bg {
   }
 }
 
-.briefready-clerk-pricing {
-  --clerk-color-foreground: var(--text-main);
-  --clerk-color-muted-foreground: var(--text-muted);
-  --clerk-color-background: var(--bg-card);
-  --clerk-color-border: var(--border-subtle);
-  color: var(--text-main);
-}
-
-.briefready-clerk-pricing .cl-rootBox {
-  width: 100%;
-  color: var(--text-main);
-}
-
-.briefready-clerk-pricing .cl-pricingTableCard {
-  border-radius: 24px;
-  border-color: var(--border-subtle);
-  background: var(--bg-card);
-  color: var(--text-main);
-  box-shadow: none;
-}
-
-.briefready-clerk-pricing .cl-pricingTableCardTitle,
-.briefready-clerk-pricing .cl-pricingTableCardFee,
-.briefready-clerk-pricing .cl-pricingTableCardFeaturesListItem,
-.briefready-clerk-pricing .cl-pricingTableCardBody {
-  color: var(--text-main);
-}
-
-.briefready-clerk-pricing .cl-pricingTableCardDescription,
-.briefready-clerk-pricing .cl-pricingTableCardFeePeriod {
-  color: var(--text-muted);
-}
-
-html.dark .briefready-clerk-pricing {
-  color: #f5f6fa;
-}
-
-html.dark .briefready-clerk-pricing .cl-pricingTableCard {
-  background: rgba(25, 27, 40, 0.72);
-  color: #f5f6fa;
-  backdrop-filter: blur(18px);
-}
-
-html.dark .briefready-clerk-pricing .cl-pricingTableCardTitle,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardFee,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardFeaturesListItem,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardBody,
-html.dark .briefready-clerk-pricing .cl-pricingTableCard h2,
-html.dark .briefready-clerk-pricing .cl-pricingTableCard h3,
-html.dark .briefready-clerk-pricing .cl-pricingTableCard li,
-html.dark .briefready-clerk-pricing .cl-pricingTable label {
-  color: #f5f6fa;
-}
-
-html.dark .briefready-clerk-pricing .cl-pricingTableCardDescription,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardFeePeriod,
-html.dark .briefready-clerk-pricing .cl-pricingTableCard p {
-  color: #a1a1aa;
-}
-
-.briefready-clerk-pricing .cl-pricingTableCardFooter button,
-.briefready-clerk-pricing .cl-pricingTableCardActionButton,
-.briefready-clerk-pricing .cl-pricingTableCardButton {
-  background-color: #18181b;
-  color: #ffffff;
-  border: 1px solid #18181b;
-  border-radius: 9999px;
-  font-weight: 600;
-  transition: opacity 0.2s ease, background-color 0.2s ease;
-}
-
-.briefready-clerk-pricing .cl-pricingTableCardFooter button *,
-.briefready-clerk-pricing .cl-pricingTableCardActionButton *,
-.briefready-clerk-pricing .cl-pricingTableCardButton * {
-  color: #ffffff;
-}
-
-.briefready-clerk-pricing .cl-pricingTableCardFooter button:hover:not(:disabled),
-.briefready-clerk-pricing .cl-pricingTableCardActionButton:hover:not(:disabled),
-.briefready-clerk-pricing .cl-pricingTableCardButton:hover:not(:disabled) {
-  background-color: #000000;
-}
-
-html.dark .briefready-clerk-pricing .cl-pricingTableCardFooter button,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardActionButton,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardButton {
-  background-color: #ffffff;
-  color: #0b0b0f;
-  border: 1px solid #ffffff;
-}
-
-html.dark .briefready-clerk-pricing .cl-pricingTableCardFooter button *,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardActionButton *,
-html.dark .briefready-clerk-pricing .cl-pricingTableCardButton * {
-  color: #0b0b0f;
-}
-
-html.dark .briefready-clerk-pricing .cl-pricingTableCardFooter button:hover:not(:disabled),
-html.dark .briefready-clerk-pricing .cl-pricingTableCardActionButton:hover:not(:disabled),
-html.dark .briefready-clerk-pricing .cl-pricingTableCardButton:hover:not(:disabled) {
-  background-color: #e4e4e7;
-}
-
-.briefready-clerk-pricing .cl-pricingTableCardFooter button:disabled {
-  opacity: 0.65;
-}
-
 .briefready-clerk-user .cl-userButtonTrigger {
   box-shadow: none;
   color: var(--text-muted);
@@ -372,6 +265,15 @@ html.dark .briefready-clerk-user .cl-userButtonOuterIdentifier {
 /* Clerk UserButton popover is portaled to body; offset it clearly below the sticky Bento navbar */
 .cl-userButtonPopoverCard {
   margin-top: 16px !important;
+}
+
+.subtle-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.28) transparent;
+}
+
+html.dark .subtle-scrollbar {
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 .subtle-scrollbar::-webkit-scrollbar {
