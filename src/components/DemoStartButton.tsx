@@ -6,11 +6,13 @@ import { useState } from 'react';
 interface DemoStartButtonProps {
   label?: string;
   variant?: 'primary' | 'secondary' | 'nav';
+  disabled?: boolean;
 }
 
 export function DemoStartButton({
   label = 'Try the demo',
   variant = 'secondary',
+  disabled = false,
 }: DemoStartButtonProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,8 +67,8 @@ export function DemoStartButton({
       <button
         type="button"
         onClick={handleStartDemo}
-        disabled={loading}
-        className={baseStyles}
+        disabled={loading || disabled}
+        className={`${baseStyles} disabled:cursor-not-allowed`}
       >
         {loading ? (
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

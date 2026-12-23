@@ -2,9 +2,9 @@ import { SignUp } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { DemoAccessCard } from '@/components/DemoAccessCard';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
+import { AuthSplitLayout } from '@/components/auth/AuthSplitLayout';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
 
 export const metadata: Metadata = {
@@ -28,23 +28,23 @@ export default function SignUpPage() {
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col justify-between gap-4">
         <SiteHeader clerkEnabled={clerkEnabled} />
 
-        <main className="mx-auto flex w-full max-w-5xl flex-col items-center justify-center gap-8 py-8 lg:flex-row lg:items-start">
-          <div className="flex w-full max-w-md flex-col items-center">
+        <Suspense
+          fallback={
+            <main className="mx-auto flex w-full max-w-5xl items-center justify-center py-8">
+              <div className="bento-card w-full max-w-md rounded-[28px] p-8 text-center text-sm text-muted">
+                Loading sign-up&hellip;
+              </div>
+            </main>
+          }
+        >
+          <AuthSplitLayout mode="sign-up" clerkEnabled={clerkEnabled}>
             {clerkEnabled ? (
-              <Suspense
-                fallback={
-                  <div className="bento-card w-full rounded-[28px] p-7 text-center text-sm text-muted">
-                    Loading sign-up&hellip;
-                  </div>
-                }
-              >
-                <SignUp
-                  routing="path"
-                  path="/sign-up"
-                  signInUrl="/sign-in"
-                  fallbackRedirectUrl="/dashboard"
-                />
-              </Suspense>
+              <SignUp
+                routing="path"
+                path="/sign-up"
+                signInUrl="/sign-in"
+                fallbackRedirectUrl="/dashboard"
+              />
             ) : (
               <section className="bento-card w-full rounded-[28px] p-7">
                 <h1 className="text-xl font-bold tracking-tight">
@@ -63,10 +63,8 @@ export default function SignUpPage() {
                 </Link>
               </section>
             )}
-          </div>
-
-          <DemoAccessCard mode="sign-up" />
-        </main>
+          </AuthSplitLayout>
+        </Suspense>
 
         <SiteFooter />
       </div>

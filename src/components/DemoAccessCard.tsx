@@ -3,6 +3,7 @@ import { DemoStartButton } from '@/components/DemoStartButton';
 
 interface DemoAccessCardProps {
   mode: 'sign-in' | 'sign-up';
+  disabled?: boolean;
 }
 
 const DEMO_SCENARIOS = [
@@ -11,14 +12,18 @@ const DEMO_SCENARIOS = [
   'Ready to build (resolved scope diff & tracked deliverables)',
 ];
 
-export function DemoAccessCard({ mode }: DemoAccessCardProps) {
+export function DemoAccessCard({ mode, disabled = false }: DemoAccessCardProps) {
   const heading =
     mode === 'sign-in'
       ? 'Explore without signing in'
       : 'Try the live demo first';
 
   return (
-    <aside className="bento-card w-full max-w-md rounded-[28px] border-indigo-500/25 p-7 sm:p-8">
+    <aside
+      className={`bento-card w-full max-w-md rounded-[28px] border-indigo-500/25 p-7 transition-opacity duration-200 sm:p-8 ${
+        disabled ? 'opacity-60' : ''
+      }`}
+    >
       <p className="font-mono text-[11.5px] font-semibold uppercase tracking-[0.16em] text-indigo-500">
         Instant Sandbox Demo
       </p>
@@ -47,7 +52,11 @@ export function DemoAccessCard({ mode }: DemoAccessCardProps) {
       </p>
 
       <div className="mt-6">
-        <DemoStartButton label="Try the demo" variant="primary" />
+        <DemoStartButton
+          label="Try the demo"
+          variant="primary"
+          disabled={disabled}
+        />
       </div>
     </aside>
   );
