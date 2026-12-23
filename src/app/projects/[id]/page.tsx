@@ -6,13 +6,14 @@ import { z } from 'zod';
 import { DemoBannerActions } from '@/components/DemoBannerActions';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
-import { ProjectWorkbench } from '@/components/project/ProjectWorkbench';
+import { ProjectRoom } from '@/components/project/ProjectRoom';
 import { getDb } from '@/db';
 import {
   briefItems,
   briefVersions,
   clarificationLinks,
   clarificationQuestions,
+  projectMessages,
   projects,
   tasks,
 } from '@/db/schema';
@@ -20,7 +21,7 @@ import { hasClerkPublicConfig } from '@/lib/clerk-config';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
-  title: 'Brief Workbench',
+  title: 'Project Workspace',
   robots: { index: false, follow: false },
 };
 
@@ -54,7 +55,7 @@ async function ProjectDetailContent({
     notFound();
   }
 
-  const [items, versions, links, projectTasks, allWorkspaceProjects] =
+  const [items, versions, links, projectTasks, messages, allWorkspaceProjects] =
     await Promise.all([
       db
         .select()
@@ -76,6 +77,11 @@ async function ProjectDetailContent({
         .from(tasks)
         .where(eq(tasks.projectId, id))
         .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+      db
+        .select()
+        .from(projectMessages)
+        .where(eq(projectMessages.projectId, id))
+        .orderBy(asc(projectMessages.createdAt)),
       db
         .select({
           id: projects.id,
@@ -110,19 +116,52 @@ async function ProjectDetailContent({
       0,
     );
 
+  const resolvedMessages =
+    messages.length > 0
+      ? messages.map((m) => ({
+          id: m.id,
+          role: m.role,
+          messageKind: m.messageKind,
+          content: m.content,
+          metadataJson: m.metadataJson,
+          createdAt: m.createdAt.toISOString(),
+        }))
+      : [
+          {
+            id: `fallback-intake-${project.id}`,
+            role: 'freelancer',
+            messageKind: 'intake_note',
+            content: project.rawMessage,
+            metadataJson: null,
+            createdAt: project.createdAt.toISOString(),
+          },
+          {
+            id: `fallback-ai-${project.id}`,
+            role: 'assistant',
+            messageKind: 'ai_analysis',
+            content:
+              project.summary ||
+              `I reviewed ${project.clientName}'s brief. Ask me to explain any requirement or help refine the clarification questions on the right.`,
+            metadataJson: null,
+            createdAt: project.createdAt.toISOString(),
+          },
+        ];
+
   return (
     <>
       {ctx.mode === 'demo' && (
-        <div className="bento-card flex flex-wrap items-center justify-between gap-3 rounded-[22px] border-amber-500/30 bg-amber-500/10 px-5 py-3">
-          <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
-            <strong>Judge Demo Mode:</strong> Changes save directly to your
-            isolated Neon DB demo workspace.
+        <div className="bento-card flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-5 py-3.5">
+          <p className="text-[13px] text-muted">
+            <strong className="font-semibold text-[var(--text-main)]">
+              Demo Mode:
+            </strong>{' '}
+            Previewing with sample client projects and live assistant tools.
           </p>
           <DemoBannerActions />
         </div>
       )}
 
-      <ProjectWorkbench
+      <ProjectRoom
         initialProject={{
           id: project.id,
           title: project.title,
@@ -150,7 +189,6 @@ async function ProjectDetailContent({
           quoteStart: i.quoteStart,
           quoteEnd: i.quoteEnd,
           isLockedByFreelancer: i.isLockedByFreelancer,
-          resolvedInVersion: i.resolvedInVersion,
         }))}
         initialLinks={links.map((l) => ({
           id: l.id,
@@ -158,6 +196,8 @@ async function ProjectDetailContent({
           roundNumber: l.roundNumber,
           status: l.status,
           introMessage: l.introMessage,
+          clientNote: l.clientNote,
+          submittedAt: l.submittedAt ? l.submittedAt.toISOString() : null,
           questions: questions
             .filter((q) => q.linkId === l.id)
             .map((q) => ({
@@ -167,6 +207,7 @@ async function ProjectDetailContent({
               whyItMatters: q.whyItMatters,
               answerText: q.answerText,
               answerClarity: q.answerClarity,
+              answeredAt: q.answeredAt ? q.answeredAt.toISOString() : null,
             })),
         }))}
         initialVersions={versions.map((v) => ({
@@ -183,6 +224,7 @@ async function ProjectDetailContent({
           status: t.status,
           estimatedHours: t.estimatedHours,
         }))}
+        initialMessages={resolvedMessages}
         weeklyCapacityHours={ctx.workspace.weeklyCapacityHours}
         committedHoursElsewhere={committedHoursElsewhere}
       />
@@ -203,8 +245,8 @@ export default function ProjectDetailPage({
           <Suspense
             fallback={
               <div className="bento-card flex min-h-64 items-center justify-center rounded-[28px] p-8">
-                <p className="text-sm font-medium text-muted">
-                  Loading brief workbench&hellip;
+                <p className="text-[14px] font-medium text-muted">
+                  Loading project&hellip;
                 </p>
               </div>
             }

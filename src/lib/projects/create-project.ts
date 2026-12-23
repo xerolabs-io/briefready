@@ -148,7 +148,7 @@ export async function createAnalyzedProject(
           projectId,
           token: newClarificationToken(),
           roundNumber: 1,
-          status: 'active',
+          status: 'draft',
           introMessage: `Hi ${analysis.clientName} — thanks for sharing your request for "${analysis.title}". To avoid guesswork and lock scope accurately, could you answer these quick questions?`,
           expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
         })
@@ -177,11 +177,11 @@ export async function createAnalyzedProject(
     ).length;
 
     const assistantSummary = [
-      `Analyzed incoming brief from ${analysis.clientName} (${analysis.riskLevel.toUpperCase()} risk · priority ${analysis.priorityScore}/100).`,
-      `Confirmed ${confirmedCount} item(s) and flagged ${unresolvedCount} open gap(s)${contradictionCount > 0 ? ` including ${contradictionCount} scope/budget contradiction(s)` : ''}.`,
+      `I reviewed ${analysis.clientName}'s message for "${analysis.title}".`,
+      `Confirmed ${confirmedCount} requirement${confirmedCount === 1 ? '' : 's'} and spotted ${unresolvedCount} open detail${unresolvedCount === 1 ? '' : 's'}${contradictionCount > 0 ? ` (including ${contradictionCount} timeline or budget conflict)` : ''}.`,
       activeLink
-        ? `Generated ${analysis.questions.length} client clarification question(s) on link /q/${activeLink.token}.`
-        : 'All core requirements appear clear — ready to commit tasks.',
+        ? `I prepared ${analysis.questions.length} draft clarification question${analysis.questions.length === 1 ? '' : 's'} on the right. Edit them inline, ask me to adjust the tone or clarify any client term, and approve when you're ready to create the client link.`
+        : 'Everything in the brief looks clear—you can confirm tasks or ask me anything about the requirements.',
     ].join(' ');
 
     await tx.insert(projectMessages).values([
@@ -210,31 +210,18 @@ export async function createAnalyzedProject(
       },
     ]);
 
-    const eventsToInsert: Array<typeof activityEvents.$inferInsert> = [
-      {
-        id: newId(),
-        workspaceId: input.workspaceId,
-        projectId,
-        eventType: unresolvedCount > 0 ? 'gaps_flagged' : 'project_created',
-        title: `${analysis.title} analyzed (${analysis.clientName})`,
-        detail: `${analysis.riskLevel.toUpperCase()} risk (${analysis.priorityScore}/100) · ${confirmedCount} confirmed, ${unresolvedCount} gap(s) flagged`,
-        createdAt: now,
-      },
-    ];
-
-    if (activeLink) {
-      eventsToInsert.push({
-        id: newId(),
-        workspaceId: input.workspaceId,
-        projectId,
-        eventType: 'link_generated',
-        title: `Clarification link ready for ${analysis.clientName}`,
-        detail: `${analysis.questions.length} targeted question(s) awaiting client reply on /q/${activeLink.token}`,
-        createdAt: new Date(now.getTime() + 1000),
-      });
-    }
-
-    await tx.insert(activityEvents).values(eventsToInsert);
+    await tx.insert(activityEvents).values({
+      id: newId(),
+      workspaceId: input.workspaceId,
+      projectId,
+      eventType: unresolvedCount > 0 ? 'gaps_flagged' : 'project_created',
+      title:
+        unresolvedCount > 0
+          ? `Flagged ${unresolvedCount} missing detail${unresolvedCount === 1 ? '' : 's'} for ${analysis.clientName}`
+          : `Created project for ${analysis.clientName}`,
+      detail: `${analysis.title} · ${confirmedCount} confirmed`,
+      createdAt: now,
+    });
 
     return { project, activeLink, analysis };
   });

@@ -1,23 +1,21 @@
 'use client';
 
 import {
-  Activity,
-  AlertTriangle,
+  AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  Briefcase,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   FolderKanban,
-  Gauge,
   Link2,
   ListChecks,
   Loader2,
-  MessageSquareText,
+  MessageSquare,
   Pencil,
   Plus,
-  Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
@@ -31,16 +29,13 @@ export interface DashboardProjectSummary {
   triageStatus: string;
   riskLevel: string;
   priorityScore: number;
-  summary: string | null;
   deadlineText: string;
   budgetText: string;
   estimatedHoursMin: number | null;
   estimatedHoursMax: number | null;
   isCommitted: boolean;
-  currentVersion: number;
   confirmedCount: number;
   unresolvedCount: number;
-  contradictionCount: number;
   activeLinkToken: string | null;
   activeLinkQuestionCount: number;
   updatedAtIso: string;
@@ -65,6 +60,21 @@ export interface DashboardTaskItem {
   dueDateIso: string | null;
 }
 
+export interface DashboardClientReply {
+  linkId: string;
+  projectId: string;
+  projectTitle: string;
+  clientName: string;
+  clientNote: string | null;
+  submittedAtIso: string;
+  answers: Array<{
+    id: string;
+    questionText: string;
+    answerText: string | null;
+    answerClarity: string;
+  }>;
+}
+
 interface DashboardOverviewProps {
   workspaceName: string;
   weeklyCapacityHours: number;
@@ -72,7 +82,15 @@ interface DashboardOverviewProps {
   projects: DashboardProjectSummary[];
   activities: DashboardActivityItem[];
   tasks: DashboardTaskItem[];
+  clientReplies: DashboardClientReply[];
   renderedAtIso: string;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'C';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 function formatRelativeTime(iso: string, baselineIso: string): string {
@@ -81,7 +99,7 @@ function formatRelativeTime(iso: string, baselineIso: string): string {
     new Date(baselineIso).getTime() - new Date(iso).getTime(),
   );
   const mins = Math.floor(diffMs / 60_000);
-  if (mins < 1) return 'just now';
+  if (mins < 1) return 'Just now';
   if (mins < 60) return `${mins}m ago`;
   const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h ago`;
@@ -89,46 +107,92 @@ function formatRelativeTime(iso: string, baselineIso: string): string {
   return `${days}d ago`;
 }
 
-function formatDueBadge(iso: string | null, baselineIso: string): string | null {
-  if (!iso) return null;
+function formatDueDate(iso: string | null, baselineIso: string): string {
+  if (!iso) return 'Flexible';
   const diffDays = Math.ceil(
     (new Date(iso).getTime() - new Date(baselineIso).getTime()) / 86_400_000,
   );
-  if (diffDays <= 0) return 'Due today';
-  if (diffDays === 1) return 'Due tomorrow';
-  return `In ${diffDays}d`;
+  if (diffDays <= 0) return 'Today';
+  if (diffDays === 1) return 'Tomorrow';
+  return `In ${diffDays} days`;
 }
 
-function getEventIconConfig(eventType: string) {
+function getEventBadge(eventType: string): {
+  label: string;
+  classes: string;
+  icon: typeof CheckCircle2;
+  iconBg: string;
+} {
   switch (eventType) {
     case 'client_replied':
+      return {
+        label: 'Client replied',
+        classes: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
+        icon: CheckCircle2,
+        iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+      };
     case 'task_completed':
       return {
+        label: 'Completed',
+        classes: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
         icon: CheckCircle2,
-        tone: 'bg-emerald-500/15 text-emerald-500',
+        iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
       };
     case 'gaps_flagged':
       return {
-        icon: AlertTriangle,
-        tone: 'bg-rose-500/15 text-rose-500',
+        label: 'Needs details',
+        classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+        icon: AlertCircle,
+        iconBg: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
       };
     case 'link_generated':
       return {
+        label: 'Questions sent',
+        classes: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
         icon: Link2,
-        tone: 'bg-indigo-500/15 text-indigo-500',
+        iconBg: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
       };
-    case 'version_updated':
     case 'scope_committed':
+    case 'version_updated':
       return {
-        icon: Sparkles,
-        tone: 'bg-sky-500/15 text-sky-500',
+        label: 'Updated',
+        classes: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
+        icon: Check,
+        iconBg: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
       };
     default:
       return {
-        icon: MessageSquareText,
-        tone: 'bg-amber-500/15 text-amber-500',
+        label: 'New',
+        classes: 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300',
+        icon: MessageSquare,
+        iconBg: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300',
       };
   }
+}
+
+function getProjectStatusLabel(project: DashboardProjectSummary): {
+  label: string;
+  classes: string;
+} {
+  if (
+    project.triageStatus === 'ready_to_build' ||
+    project.triageStatus === 'in_progress'
+  ) {
+    return {
+      label: 'Ready to build',
+      classes: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
+    };
+  }
+  if (project.activeLinkToken) {
+    return {
+      label: 'Awaiting reply',
+      classes: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
+    };
+  }
+  return {
+    label: 'Needs details',
+    classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  };
 }
 
 export function DashboardOverview({
@@ -138,12 +202,13 @@ export function DashboardOverview({
   projects,
   activities,
   tasks: initialTasks,
+  clientReplies,
   renderedAtIso,
 }: DashboardOverviewProps) {
   const [modalOpen, setModalOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<
-    'all' | 'needs_reply' | 'ready_to_build'
-  >('all');
+  const [taskFilter, setTaskFilter] = useState<'all' | 'ready' | 'waiting'>(
+    'all',
+  );
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [batchNotice, setBatchNotice] = useState<string | null>(null);
 
@@ -176,11 +241,11 @@ export function DashboardOverview({
     [projects],
   );
 
-  const needsReplyCount = useMemo(
-    () =>
-      activeProjects.filter((p) => p.triageStatus === 'needs_reply').length,
+  const pendingReplyProjects = useMemo(
+    () => activeProjects.filter((p) => p.activeLinkToken !== null),
     [activeProjects],
   );
+
   const readyBuildCount = useMemo(
     () =>
       activeProjects.filter(
@@ -188,14 +253,6 @@ export function DashboardOverview({
           p.triageStatus === 'ready_to_build' ||
           p.triageStatus === 'in_progress',
       ).length,
-    [activeProjects],
-  );
-  const activeLinks = useMemo(
-    () => activeProjects.filter((p) => p.activeLinkToken !== null),
-    [activeProjects],
-  );
-  const totalOpenGaps = useMemo(
-    () => activeProjects.reduce((sum, p) => sum + p.unresolvedCount, 0),
     [activeProjects],
   );
 
@@ -208,39 +265,30 @@ export function DashboardOverview({
       taskItems.filter((t) => t.status === 'blocked_waiting_on_client').length,
     [taskItems],
   );
-  const doneTasksCount = useMemo(
-    () => taskItems.filter((t) => t.status === 'done').length,
+  const openTasks = useMemo(
+    () => taskItems.filter((t) => t.status !== 'done'),
     [taskItems],
   );
+
+  const displayedTasks = useMemo(() => {
+    const filtered = openTasks.filter((t) => {
+      if (taskFilter === 'ready') return t.status === 'ready_to_start';
+      if (taskFilter === 'waiting') {
+        return t.status === 'blocked_waiting_on_client';
+      }
+      return true;
+    });
+    return filtered.slice(0, 5);
+  }, [openTasks, taskFilter]);
 
   const capacityPct = Math.min(
     100,
     Math.round((committedHours / Math.max(1, weeklyCapacity)) * 100),
   );
   const isOverCapacity = committedHours > weeklyCapacity;
-
-  const displayedProjects = useMemo(() => {
-    const filtered = activeProjects.filter((p) => {
-      if (statusFilter === 'needs_reply') return p.triageStatus === 'needs_reply';
-      if (statusFilter === 'ready_to_build') {
-        return (
-          p.triageStatus === 'ready_to_build' ||
-          p.triageStatus === 'in_progress'
-        );
-      }
-      return true;
-    });
-    return filtered.slice(0, 4);
-  }, [activeProjects, statusFilter]);
-
-  const upcomingTasks = useMemo(() => {
-    const open = taskItems.filter((t) => t.status !== 'done');
-    const readyFirst = [
-      ...open.filter((t) => t.status === 'ready_to_start'),
-      ...open.filter((t) => t.status === 'blocked_waiting_on_client'),
-    ];
-    return readyFirst.slice(0, 5);
-  }, [taskItems]);
+  const lastActivityLabel = activities[0]
+    ? formatRelativeTime(activities[0].createdAtIso, renderedAtIso)
+    : 'No recent activity';
 
   async function handleCopyLink(token: string) {
     const url = `${window.location.origin}/q/${token}`;
@@ -291,114 +339,124 @@ export function DashboardOverview({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Command Center Top Header */}
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-indigo-500">
-            Workspace Command Deck
-          </span>
-          <h1 className="mt-0.5 text-[28px] font-semibold tracking-tight sm:text-[34px]">
-            {workspaceName}
-          </h1>
-          <p className="mt-1 max-w-2xl text-[14px] text-muted">
-            Monitor recent client replies, track project clarity scores, and
-            protect your weekly delivery bandwidth.
-          </p>
+    <div className="space-y-4 sm:space-y-5">
+      {/* 1. Workspace Header Bento Card */}
+      <section className="bento-card rounded-[28px] p-6 sm:p-8">
+        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+          <div className="space-y-2">
+            <div className="bg-subtle inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] px-3.5 py-1 text-[12.5px] font-medium text-muted">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span>Last activity {lastActivityLabel}</span>
+            </div>
+
+            <h1 className="text-[28px] font-semibold tracking-tight sm:text-[34px]">
+              {workspaceName}
+            </h1>
+            <p className="max-w-2xl text-[15px] leading-relaxed text-muted">
+              Keep track of your latest client updates, upcoming tasks, and
+              incoming replies in one calm workspace.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/projects"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-5 py-2.5 text-[14px] font-medium transition hover:border-indigo-500/40"
+            >
+              <FolderKanban className="h-4 w-4 text-muted" aria-hidden="true" />
+              <span>All Projects ({projects.length})</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#18181b] px-6 py-2.5 text-[14px] font-semibold text-white transition hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>New Project</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/projects"
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-5 py-2.5 text-[13.5px] font-medium transition hover:border-indigo-500/40"
+        {batchNotice && (
+          <div
+            role="status"
+            className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-[13.5px] font-medium text-emerald-700 dark:text-emerald-300"
           >
-            <FolderKanban className="h-4 w-4 text-muted" aria-hidden="true" />
-            <span>All Projects ({projects.length})</span>
-          </Link>
+            <span>{batchNotice}</span>
+            <button
+              type="button"
+              onClick={() => setBatchNotice(null)}
+              className="underline cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </section>
 
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>New Project</span>
-          </button>
-        </div>
-      </div>
-
-      {batchNotice && (
-        <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-300"
-        >
-          <span>{batchNotice}</span>
-          <button
-            type="button"
-            onClick={() => setBatchNotice(null)}
-            className="underline cursor-pointer"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* 4-Column KPI & Capacity Strip */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-4">
-        <SpotlightCard className="glass-card rounded-[24px] p-5 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-muted">
-            <span className="font-mono uppercase tracking-wider">
+      {/* 2. KPI Summary Bento Row */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 sm:gap-5">
+        <SpotlightCard className="bento-card rounded-[26px] p-6">
+          <div className="relative z-10 flex items-center justify-between">
+            <span className="text-[13.5px] font-medium text-muted">
               Active Projects
             </span>
-            <FolderKanban className="h-4 w-4 text-indigo-500" aria-hidden="true" />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-500">
+              <Briefcase className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <p className="mt-2.5 text-3xl font-semibold tracking-tight">
+          <p className="relative z-10 mt-3 text-[34px] font-semibold tracking-tight">
             {activeProjects.length}
           </p>
-          <p className="mt-1.5 text-xs text-muted">
-            {needsReplyCount} awaiting reply &middot; {readyBuildCount} ready
+          <p className="relative z-10 mt-1 text-[13px] text-muted">
+            {readyBuildCount} ready to build
           </p>
         </SpotlightCard>
 
-        <SpotlightCard className="glass-card rounded-[24px] p-5 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-muted">
-            <span className="font-mono uppercase tracking-wider">
-              Open Clarifications
+        <SpotlightCard className="bento-card rounded-[26px] p-6">
+          <div className="relative z-10 flex items-center justify-between">
+            <span className="text-[13.5px] font-medium text-muted">
+              Client Replies
             </span>
-            <Link2 className="h-4 w-4 text-sky-500" aria-hidden="true" />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500">
+              <MessageSquare className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <p className="mt-2.5 text-3xl font-semibold tracking-tight">
-            {activeLinks.length}
+          <p className="relative z-10 mt-3 text-[34px] font-semibold tracking-tight">
+            {clientReplies.length}
           </p>
-          <p className="mt-1.5 text-xs text-muted">
-            {totalOpenGaps} total unresolved gap(s)
+          <p className="relative z-10 mt-1 text-[13px] text-muted">
+            {pendingReplyProjects.length} waiting for reply
           </p>
         </SpotlightCard>
 
-        <SpotlightCard className="glass-card rounded-[24px] p-5 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-muted">
-            <span className="font-mono uppercase tracking-wider">
-              Tasks Ready
+        <SpotlightCard className="bento-card rounded-[26px] p-6">
+          <div className="relative z-10 flex items-center justify-between">
+            <span className="text-[13.5px] font-medium text-muted">
+              Next Up Tasks
             </span>
-            <ListChecks className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500">
+              <ListChecks className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
-          <p className="mt-2.5 text-3xl font-semibold tracking-tight text-emerald-500">
-            {readyTasksCount}
+          <p className="relative z-10 mt-3 text-[34px] font-semibold tracking-tight">
+            {openTasks.length}
           </p>
-          <p className="mt-1.5 text-xs text-muted">
-            {blockedTasksCount} blocked on client &middot; {doneTasksCount} done
+          <p className="relative z-10 mt-1 text-[13px] text-muted">
+            {readyTasksCount} ready &middot; {blockedTasksCount} waiting
           </p>
         </SpotlightCard>
 
         <section
-          aria-label="Weekly capacity"
-          className={`glass-card rounded-[24px] p-5 shadow-sm ${
+          aria-label="Weekly workload"
+          className={`bento-card rounded-[26px] p-6 ${
             isOverCapacity ? 'ring-1 ring-rose-500/50' : ''
           }`}
         >
-          <div className="flex items-center justify-between font-mono text-xs">
-            <span className="uppercase tracking-wider text-muted">
-              Weekly Bandwidth
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[13.5px] font-medium text-muted">
+              Weekly Workload
             </span>
             <button
               type="button"
@@ -406,16 +464,16 @@ export function DashboardOverview({
                 setCapacityDraft(String(weeklyCapacity));
                 setEditingCapacity((prev) => !prev);
               }}
-              aria-label="Edit weekly capacity hours"
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-indigo-500 transition hover:bg-indigo-500/10 cursor-pointer"
+              aria-label="Edit weekly capacity"
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[12px] font-medium text-muted transition hover:text-[var(--text-main)] cursor-pointer"
             >
               <Pencil className="h-3 w-3" aria-hidden="true" />
-              <span>{weeklyCapacity}h cap</span>
+              <span>Adjust</span>
             </button>
           </div>
 
           {editingCapacity ? (
-            <div className="mt-2.5 flex items-center gap-2">
+            <div className="mt-4 flex items-center gap-2">
               <input
                 type="number"
                 min={1}
@@ -423,13 +481,13 @@ export function DashboardOverview({
                 aria-label="Weekly hours capacity"
                 value={capacityDraft}
                 onChange={(e) => setCapacityDraft(e.target.value)}
-                className="bg-subtle h-9 w-20 rounded-xl border border-[var(--border-subtle)] px-2.5 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                className="bg-subtle h-10 w-24 rounded-xl border border-[var(--border-subtle)] px-3 text-[15px] font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
               />
               <button
                 type="button"
                 onClick={handleSaveCapacity}
                 disabled={savingCapacity}
-                className="rounded-xl bg-[#18181b] px-3 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                className="rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
               >
                 {savingCapacity ? 'Saving…' : 'Save'}
               </button>
@@ -437,270 +495,482 @@ export function DashboardOverview({
           ) : (
             <>
               <p
-                className={`mt-2.5 text-3xl font-semibold tracking-tight ${
+                className={`mt-3 text-[34px] font-semibold tracking-tight ${
                   isOverCapacity ? 'text-rose-500' : ''
                 }`}
               >
                 {committedHours}
-                <span className="text-base font-medium text-muted">
-                  /{weeklyCapacity}h
+                <span className="text-[16px] font-medium text-muted">
+                  /{weeklyCapacity} hrs
                 </span>
               </p>
               <div className="bg-subtle mt-2.5 h-2 w-full overflow-hidden rounded-full">
                 <div
                   className={`h-full rounded-full transition-all ${
-                    isOverCapacity
-                      ? 'bg-rose-500'
-                      : 'bg-gradient-to-r from-indigo-500 to-sky-500'
+                    isOverCapacity ? 'bg-rose-500' : 'bg-indigo-500'
                   }`}
                   style={{ width: `${capacityPct}%` }}
                 />
               </div>
-              <p className="mt-1.5 text-[11.5px] text-muted">
-                {isOverCapacity
-                  ? `${committedHours - weeklyCapacity}h overbooked — clarify before committing.`
-                  : `${Math.max(0, weeklyCapacity - committedHours)}h buffer available`}
-              </p>
             </>
           )}
         </section>
       </div>
 
-      {/* Main Bento Split: Priority Radar + Latest Updates Feed */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <section className="glass-card rounded-[26px] p-5 shadow-sm sm:p-6 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* 3. Main Bento Split: Latest Updates + Next Up To-Do */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 sm:gap-5">
+        {/* Latest Updates */}
+        <section
+          aria-labelledby="latest-updates-heading"
+          className="bento-card rounded-[28px] p-6 sm:p-8 lg:col-span-5"
+        >
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-                <Gauge className="h-5 w-5 text-indigo-500" aria-hidden="true" />
-                <span>Priority &amp; Clarity Radar</span>
+              <h2
+                id="latest-updates-heading"
+                className="text-[21px] font-semibold tracking-tight"
+              >
+                Latest Updates
               </h2>
-              <p className="text-xs text-muted">
-                Ranked highest-risk first so vague briefs never catch you off guard.
+              <p className="mt-1 text-[13.5px] text-muted">
+                Recent replies, missing details flagged, and finished tasks.
               </p>
-            </div>
-
-            <div className="bg-subtle inline-flex items-center rounded-full border border-[var(--border-subtle)] p-1">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'needs_reply', label: 'Needs Reply' },
-                  { id: 'ready_to_build', label: 'Ready' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`rounded-full px-3 py-1 text-xs font-medium transition-all cursor-pointer ${
-                    statusFilter === tab.id
-                      ? 'bg-white shadow-sm dark:bg-[#1e2030]'
-                      : 'text-muted'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
             </div>
           </div>
 
-          {displayedProjects.length === 0 ? (
-            <div className="bg-subtle/60 mt-5 rounded-[22px] border border-dashed border-[var(--border-subtle)] p-8 text-center">
-              <p className="text-sm font-medium">No matching active projects</p>
-              <p className="mt-1 text-xs text-muted">
-                Create a project from a client message or adjust your filter.
-              </p>
-              <button
-                type="button"
-                onClick={() => setModalOpen(true)}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-4 py-2 text-xs font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>New Project</span>
-              </button>
-            </div>
+          {activities.length === 0 ? (
+            <p className="mt-6 text-[14px] text-muted">
+              No updates yet. Create a project or share questions with a client
+              to see live updates here.
+            </p>
           ) : (
-            <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              {displayedProjects.map((project) => {
-                const totalItems =
-                  project.confirmedCount + project.unresolvedCount;
-                const clarityPct = totalItems
-                  ? Math.round((project.confirmedCount / totalItems) * 100)
-                  : 100;
+            <ul className="relative mt-6 space-y-6">
+              {activities.slice(0, 5).map((event, idx, arr) => {
+                const badge = getEventBadge(event.eventType);
+                const Icon = badge.icon;
+                const isLast = idx === arr.length - 1;
 
                 return (
-                  <div
-                    key={project.id}
-                    className="bg-subtle/75 flex flex-col justify-between rounded-[22px] border border-[var(--border-subtle)] p-4 transition hover:border-indigo-500/40"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${
-                            project.riskLevel === 'high'
-                              ? 'bg-rose-500/15 text-rose-500'
-                              : project.riskLevel === 'medium'
-                                ? 'bg-amber-500/15 text-amber-500'
-                                : 'bg-emerald-500/15 text-emerald-500'
-                          }`}
-                        >
-                          {project.riskLevel.toUpperCase()} &middot;{' '}
-                          {project.priorityScore}
-                        </span>
-
-                        <span className="font-mono text-[11px] text-muted">
-                          v{project.currentVersion}
-                          {project.isCommitted &&
-                          project.estimatedHoursMax !== null
-                            ? ` · ${project.estimatedHoursMax}h`
-                            : ''}
-                        </span>
-                      </div>
-
-                      <Link
-                        href={`/projects/${project.id}`}
-                        className="mt-2.5 block text-[15px] font-semibold leading-snug tracking-tight hover:text-indigo-500"
-                      >
-                        {project.title}
-                      </Link>
-                      <p className="mt-0.5 text-xs text-muted">
-                        {project.clientName}
-                      </p>
-
-                      <div className="mt-3.5 space-y-1.5">
-                        <div className="flex items-center justify-between font-mono text-[11px]">
-                          <span className="text-muted">Scope Clarity</span>
-                          <span className="font-semibold">{clarityPct}%</span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-                          <div
-                            className={`h-full rounded-full ${
-                              clarityPct >= 80
-                                ? 'bg-emerald-500'
-                                : clarityPct >= 50
-                                  ? 'bg-indigo-500'
-                                  : 'bg-amber-500'
-                            }`}
-                            style={{ width: `${clarityPct}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
-                      {project.activeLinkToken ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleCopyLink(project.activeLinkToken!)
-                          }
-                          className="inline-flex items-center gap-1 font-mono text-[11px] font-medium text-indigo-500 hover:underline cursor-pointer"
-                        >
-                          {copiedToken === project.activeLinkToken ? (
-                            <>
-                              <Check className="h-3 w-3" aria-hidden="true" />
-                              <span>Copied /q/ link</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" aria-hidden="true" />
-                              <span>Copy /q/ link</span>
-                            </>
-                          )}
-                        </button>
-                      ) : (
-                        <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
-                          {project.unresolvedCount === 0
-                            ? 'Scope locked'
-                            : `${project.unresolvedCount} gap(s) open`}
-                        </span>
-                      )}
-
-                      <Link
-                        href={`/projects/${project.id}`}
-                        className="inline-flex items-center gap-1 text-xs font-semibold hover:text-indigo-500"
-                      >
-                        <span>Open</span>
-                        <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {activeProjects.length > 4 && (
-            <div className="mt-4 flex justify-end">
-              <Link
-                href="/projects"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-500 hover:underline"
-              >
-                <span>View all {activeProjects.length} active projects</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
-            </div>
-          )}
-        </section>
-
-        {/* Latest Updates Feed */}
-        <section className="glass-card flex flex-col justify-between rounded-[26px] p-5 shadow-sm sm:p-6 lg:col-span-5">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-                <Activity className="h-5 w-5 text-indigo-500" aria-hidden="true" />
-                <span>Latest Updates</span>
-              </h2>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-emerald-500">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                Live Neon Feed
-              </span>
-            </div>
-
-            {activities.length === 0 ? (
-              <p className="mt-6 text-xs text-muted">
-                No recent updates yet. Updates appear automatically when you
-                analyze briefs, send links, or receive client replies.
-              </p>
-            ) : (
-              <ul className="mt-4 space-y-2.5">
-                {activities.slice(0, 6).map((event) => {
-                  const cfg = getEventIconConfig(event.eventType);
-                  const Icon = cfg.icon;
-                  return (
-                    <li
-                      key={event.id}
-                      className="bg-subtle/75 flex items-start gap-3 rounded-2xl border border-[var(--border-subtle)] p-3.5"
-                    >
+                  <li key={event.id} className="relative flex gap-4">
+                    {!isLast && (
                       <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${cfg.tone}`}
-                      >
-                        <Icon className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-[13px] font-medium leading-snug">
-                            {event.title}
-                          </p>
-                          <span className="shrink-0 font-mono text-[10.5px] text-muted">
-                            {formatRelativeTime(event.createdAtIso, renderedAtIso)}
-                          </span>
-                        </div>
-                        {event.detail && (
-                          <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
-                            {event.detail}
-                          </p>
-                        )}
+                        aria-hidden="true"
+                        className="absolute top-9 bottom-[-24px] left-[15px] w-px bg-[var(--border-subtle)]"
+                      />
+                    )}
+
+                    <span
+                      className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${badge.iconBg}`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] font-medium leading-snug">
+                        {event.title}
+                      </p>
+                      {event.detail && (
+                        <p className="mt-1 text-[13px] leading-relaxed text-muted">
+                          {event.detail}
+                        </p>
+                      )}
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-medium ${badge.classes}`}
+                        >
+                          {badge.label}
+                        </span>
+                        <span className="text-[12.5px] text-muted">
+                          {formatRelativeTime(event.createdAtIso, renderedAtIso)}
+                        </span>
                         {event.projectId && (
                           <Link
                             href={`/projects/${event.projectId}`}
-                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-500 hover:underline"
+                            className="inline-flex items-center gap-1 text-[12.5px] font-medium text-indigo-500 hover:underline"
                           >
-                            <span>Inspect project</span>
-                            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                            <span>Open</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </Link>
                         )}
                       </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* Next Up (To-Do) */}
+        <section
+          aria-labelledby="next-up-heading"
+          className="bento-card rounded-[28px] p-6 sm:p-8 lg:col-span-7"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2
+                id="next-up-heading"
+                className="text-[21px] font-semibold tracking-tight"
+              >
+                Next Up
+              </h2>
+              <p className="mt-1 text-[13.5px] text-muted">
+                Tasks ready to start alongside items waiting on client answers.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="bg-subtle inline-flex items-center rounded-full border border-[var(--border-subtle)] p-1">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'ready', label: 'Ready' },
+                    { id: 'waiting', label: 'Waiting' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTaskFilter(tab.id)}
+                    className={`rounded-full px-3.5 py-1 text-[13px] font-medium transition-all cursor-pointer ${
+                      taskFilter === tab.id
+                        ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
+                        : 'text-muted hover:text-[var(--text-main)]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <Link
+                href="/tasks"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-4 py-1.5 text-[13px] font-medium transition hover:border-indigo-500/40"
+              >
+                <span>All Tasks</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+
+          {displayedTasks.length === 0 ? (
+            <div className="bg-subtle/50 mt-6 rounded-[22px] border border-dashed border-[var(--border-subtle)] p-8 text-center">
+              <p className="text-[15px] font-medium">
+                No tasks matching this view
+              </p>
+              <p className="mt-1 text-[13.5px] text-muted">
+                Create a project or switch filters to review remaining tasks.
+              </p>
+            </div>
+          ) : (
+            <ul className="mt-6 space-y-3">
+              {displayedTasks.map((task) => {
+                const isBlocked = task.status === 'blocked_waiting_on_client';
+                const isDone = task.status === 'done';
+
+                return (
+                  <li
+                    key={task.id}
+                    className="bg-subtle/55 rounded-[20px] border border-[var(--border-subtle)] p-4 transition hover:border-indigo-500/35 sm:p-5"
+                  >
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                      <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                        <button
+                          type="button"
+                          disabled={isBlocked || togglingTaskId === task.id}
+                          onClick={() => handleToggleTask(task)}
+                          aria-label={
+                            isBlocked
+                              ? `${task.title} (waiting on client)`
+                              : `Mark "${task.title}" complete`
+                          }
+                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${
+                            isBlocked
+                              ? 'border-amber-500/40 bg-amber-500/12 text-amber-600 cursor-not-allowed dark:text-amber-400'
+                              : isDone
+                                ? 'border-emerald-500 bg-emerald-500 text-white cursor-pointer'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-indigo-500 cursor-pointer'
+                          }`}
+                        >
+                          {togglingTaskId === task.id ? (
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : isDone ? (
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : isBlocked ? (
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : null}
+                        </button>
+
+                        <div className="min-w-0">
+                          <p
+                            className={`text-[15px] font-medium leading-snug ${
+                              isDone ? 'text-muted line-through' : ''
+                            }`}
+                          >
+                            {task.title}
+                          </p>
+                          <p className="mt-1 text-[13px] text-muted">
+                            <Link
+                              href={`/projects/${task.projectId}`}
+                              className="hover:text-indigo-500 hover:underline"
+                            >
+                              {task.projectTitle}
+                            </Link>
+                            <span> &middot; {task.estimatedHours} hrs est.</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 flex-wrap items-center gap-2.5 pl-9 sm:pl-0">
+                        <span className="text-[13px] text-muted">
+                          Due:{' '}
+                          <strong className="font-medium text-[var(--text-main)]">
+                            {formatDueDate(task.dueDateIso, renderedAtIso)}
+                          </strong>
+                        </span>
+
+                        <span
+                          className={`inline-flex items-center rounded-full px-3 py-1 text-[12px] font-medium ${
+                            isBlocked
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          }`}
+                        >
+                          {isBlocked ? 'Waiting on client' : 'Ready to start'}
+                        </span>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* 4. Bottom Bento Split: Client Replies + Active Projects */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 sm:gap-5">
+        {/* Client Replies */}
+        <section
+          aria-labelledby="client-replies-heading"
+          className="bento-card rounded-[28px] p-6 sm:p-8 lg:col-span-7"
+        >
+          <div>
+            <h2
+              id="client-replies-heading"
+              className="text-[21px] font-semibold tracking-tight"
+            >
+              Client Replies
+            </h2>
+            <p className="mt-1 text-[13.5px] text-muted">
+              Answers submitted by clients and follow-up links currently awaiting
+              a response.
+            </p>
+          </div>
+
+          <div className="mt-6 space-y-4">
+            {clientReplies.length === 0 && pendingReplyProjects.length === 0 ? (
+              <div className="bg-subtle/50 rounded-[22px] border border-dashed border-[var(--border-subtle)] p-8 text-center">
+                <p className="text-[15px] font-medium">No client replies yet</p>
+                <p className="mt-1 text-[13.5px] text-muted">
+                  Once a client answers your questions, their replies appear
+                  here automatically.
+                </p>
+              </div>
+            ) : (
+              <>
+                {clientReplies.slice(0, 3).map((reply) => (
+                  <div
+                    key={reply.linkId}
+                    className="bg-subtle/55 rounded-[22px] border border-[var(--border-subtle)] p-5 sm:p-6"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-[12.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                          {getInitials(reply.clientName)}
+                        </span>
+                        <div>
+                          <p className="text-[15px] font-semibold">
+                            {reply.clientName}
+                          </p>
+                          <p className="text-[13px] text-muted">
+                            {reply.projectTitle}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-[12.5px] text-muted">
+                          {formatRelativeTime(
+                            reply.submittedAtIso,
+                            renderedAtIso,
+                          )}
+                        </span>
+                        <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                          Answered
+                        </span>
+                      </div>
+                    </div>
+
+                    {reply.clientNote && (
+                      <p className="mt-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-[13.5px] italic text-muted">
+                        &ldquo;{reply.clientNote}&rdquo;
+                      </p>
+                    )}
+
+                    <ul className="mt-4 space-y-3 border-t border-[var(--border-subtle)] pt-4">
+                      {reply.answers.slice(0, 3).map((item) => (
+                        <li key={item.id}>
+                          <p className="text-[13px] text-muted">
+                            {item.questionText}
+                          </p>
+                          <p className="mt-1 text-[14.5px] font-medium leading-snug">
+                            {item.answerText || 'No response entered'}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="mt-4 flex justify-end">
+                      <Link
+                        href={`/projects/${reply.projectId}`}
+                        className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-indigo-500 hover:underline"
+                      >
+                        <span>Review project brief</span>
+                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+
+                {pendingReplyProjects.map((proj) => (
+                  <div
+                    key={proj.id}
+                    className="bg-subtle/55 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-[var(--border-subtle)] p-4 sm:px-5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[12px] font-semibold text-muted">
+                        {getInitials(proj.clientName)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-[14.5px] font-semibold">
+                          {proj.clientName}
+                        </p>
+                        <p className="truncate text-[13px] text-muted">
+                          {proj.title} &middot; {proj.activeLinkQuestionCount}{' '}
+                          questions awaiting reply
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLink(proj.activeLinkToken!)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-1.5 text-[13px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+                      >
+                        {copiedToken === proj.activeLinkToken ? (
+                          <>
+                            <Check
+                              className="h-3.5 w-3.5 text-emerald-500"
+                              aria-hidden="true"
+                            />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Copy link</span>
+                          </>
+                        )}
+                      </button>
+
+                      <Link
+                        href={`/projects/${proj.id}`}
+                        className="rounded-full px-3 py-1.5 text-[13px] font-medium text-indigo-500 hover:underline"
+                      >
+                        Open
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Active Projects Quick Jump */}
+        <section
+          aria-labelledby="active-projects-heading"
+          className="bento-card flex flex-col justify-between rounded-[28px] p-6 sm:p-8 lg:col-span-5"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                id="active-projects-heading"
+                className="text-[21px] font-semibold tracking-tight"
+              >
+                Active Projects
+              </h2>
+              <Link
+                href="/projects"
+                className="inline-flex items-center gap-1 text-[13px] font-semibold text-indigo-500 hover:underline"
+              >
+                <span>See all</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+            <p className="mt-1 text-[13.5px] text-muted">
+              Open any client project to review messages, brief details, and Q&amp;A.
+            </p>
+
+            {activeProjects.length === 0 ? (
+              <div className="bg-subtle/50 mt-6 rounded-[22px] border border-dashed border-[var(--border-subtle)] p-8 text-center">
+                <p className="text-[15px] font-medium">No projects yet</p>
+                <p className="mt-1 text-[13.5px] text-muted">
+                  Click New Project above to start analyzing your first client
+                  brief.
+                </p>
+              </div>
+            ) : (
+              <ul className="mt-6 space-y-3">
+                {activeProjects.slice(0, 4).map((project) => {
+                  const status = getProjectStatusLabel(project);
+                  return (
+                    <li key={project.id}>
+                      <Link
+                        href={`/projects/${project.id}`}
+                        className="bg-subtle/55 group flex items-center justify-between gap-3 rounded-[20px] border border-[var(--border-subtle)] p-4 transition hover:border-indigo-500/40"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[12px] font-semibold text-muted">
+                            {getInitials(project.clientName)}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate text-[14.5px] font-semibold group-hover:text-indigo-500">
+                              {project.title}
+                            </p>
+                            <p className="truncate text-[13px] text-muted">
+                              {project.clientName}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span
+                            className={`rounded-full px-3 py-1 text-[12px] font-medium ${status.classes}`}
+                          >
+                            {status.label}
+                          </span>
+                          <ArrowUpRight
+                            className="h-4 w-4 text-muted transition group-hover:text-indigo-500"
+                            aria-hidden="true"
+                          />
+                        </div>
+                      </Link>
                     </li>
                   );
                 })}
@@ -710,203 +980,13 @@ export function DashboardOverview({
         </section>
       </div>
 
-      {/* Bottom Bento Split: Upcoming Commitments + Client Link Pulse */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <section className="glass-card rounded-[26px] p-5 shadow-sm sm:p-6 lg:col-span-7">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold tracking-tight">
-                Upcoming Commitments
-              </h2>
-              <p className="text-xs text-muted">
-                Unblocked deliverables ready for work vs. tasks waiting on client clarity.
-              </p>
-            </div>
-            <Link
-              href="/tasks"
-              className="text-xs font-semibold text-indigo-500 hover:underline"
-            >
-              Open To-Do Board &rarr;
-            </Link>
-          </div>
-
-          {upcomingTasks.length === 0 ? (
-            <p className="mt-6 text-xs text-muted">
-              No pending tasks in queue. Add a project to automatically generate
-              clarity-linked deliverables.
-            </p>
-          ) : (
-            <ul className="mt-4 space-y-2.5">
-              {upcomingTasks.map((task) => {
-                const isBlocked = task.status === 'blocked_waiting_on_client';
-                const isDone = task.status === 'done';
-                const dueLabel = formatDueBadge(task.dueDateIso, renderedAtIso);
-                return (
-                  <li
-                    key={task.id}
-                    className="bg-subtle/75 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] px-4 py-3"
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-3">
-                      <button
-                        type="button"
-                        disabled={isBlocked || togglingTaskId === task.id}
-                        onClick={() => handleToggleTask(task)}
-                        aria-label={
-                          isBlocked
-                            ? `${task.title} (blocked waiting on client)`
-                            : `Toggle ${task.title}`
-                        }
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                          isBlocked
-                            ? 'border-amber-500/40 bg-amber-500/10 text-amber-500 cursor-not-allowed'
-                            : isDone
-                              ? 'border-emerald-500 bg-emerald-500 text-white cursor-pointer'
-                              : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-indigo-500 cursor-pointer'
-                        }`}
-                      >
-                        {togglingTaskId === task.id ? (
-                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                        ) : isDone ? (
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        ) : isBlocked ? (
-                          <Clock className="h-3 w-3" aria-hidden="true" />
-                        ) : null}
-                      </button>
-
-                      <div className="min-w-0">
-                        <p
-                          className={`text-[13.5px] font-medium ${
-                            isDone ? 'text-muted line-through' : ''
-                          }`}
-                        >
-                          {task.title}
-                        </p>
-                        <p className="mt-0.5 text-[11.5px] text-muted">
-                          <Link
-                            href={`/projects/${task.projectId}`}
-                            className="hover:text-indigo-500 hover:underline"
-                          >
-                            {task.projectTitle}
-                          </Link>
-                          {dueLabel ? ` · ${dueLabel}` : ''}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 font-mono text-[11px]">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                          isBlocked
-                            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
-                        }`}
-                      >
-                        {isBlocked ? 'Waiting on Client' : 'Ready'}
-                      </span>
-                      <span className="rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-muted">
-                        {task.estimatedHours}h
-                      </span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        {/* Client Clarification Links Waiting */}
-        <section className="glass-card flex flex-col justify-between rounded-[26px] p-5 shadow-sm sm:p-6 lg:col-span-5">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">
-              Client Links Pending Reply
-            </h2>
-            <p className="text-xs text-muted">
-              One-time <code>/q/</code> links waiting for client confirmation.
-            </p>
-
-            {activeLinks.length === 0 ? (
-              <div className="bg-subtle/60 mt-4 rounded-2xl border border-[var(--border-subtle)] p-5">
-                <p className="text-xs font-medium">
-                  No pending client links right now.
-                </p>
-                <p className="mt-1 text-[11.5px] text-muted">
-                  Open any project needing clarification to generate or share a
-                  one-time client portal link.
-                </p>
-              </div>
-            ) : (
-              <ul className="mt-4 space-y-2.5">
-                {activeLinks.slice(0, 3).map((proj) => (
-                  <li
-                    key={proj.id}
-                    className="bg-subtle/75 flex items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] p-3.5"
-                  >
-                    <div className="min-w-0">
-                      <Link
-                        href={`/projects/${proj.id}`}
-                        className="block truncate text-[13.5px] font-semibold hover:text-indigo-500"
-                      >
-                        {proj.clientName}
-                      </Link>
-                      <p className="truncate text-[11.5px] text-muted">
-                        {proj.title} &middot; {proj.activeLinkQuestionCount} question(s)
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyLink(proj.activeLinkToken!)}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 font-mono text-[11px] font-semibold text-indigo-600 transition hover:bg-indigo-500/20 dark:text-indigo-300 cursor-pointer"
-                    >
-                      {copiedToken === proj.activeLinkToken ? (
-                        <>
-                          <Check className="h-3 w-3" aria-hidden="true" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" aria-hidden="true" />
-                          <span>/q/{proj.activeLinkToken!.slice(0, 8)}</span>
-                        </>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border-subtle)] pt-4 text-center">
-            <div>
-              <div className="text-lg font-semibold">{projects.length}</div>
-              <div className="font-mono text-[10.5px] uppercase text-muted">
-                Total Briefs
-              </div>
-            </div>
-            <div>
-              <div className="text-lg font-semibold text-emerald-500">
-                {projects.filter((p) => p.currentVersion > 1).length}
-              </div>
-              <div className="font-mono text-[10.5px] uppercase text-muted">
-                Revised (v2+)
-              </div>
-            </div>
-            <div>
-              <div className="text-lg font-semibold text-indigo-500">
-                {doneTasksCount}
-              </div>
-              <div className="font-mono text-[10.5px] uppercase text-muted">
-                Done Tasks
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <NewProjectModal
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onBatchComplete={(msg) => setBatchNotice(msg)}
-      />
+      {modalOpen && (
+        <NewProjectModal
+          open
+          onClose={() => setModalOpen(false)}
+          onBatchComplete={(msg) => setBatchNotice(msg)}
+        />
+      )}
     </div>
   );
 }

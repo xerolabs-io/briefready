@@ -231,7 +231,7 @@ export const clarificationLinks = pgTable(
     ),
     check(
       'clarification_links_status_check',
-      sql`${table.status} in ('active', 'submitted', 'expired')`,
+      sql`${table.status} in ('draft', 'active', 'submitted', 'expired')`,
     ),
   ],
 );
@@ -258,7 +258,7 @@ export const clarificationQuestions = pgTable(
     index('clarification_questions_brief_item_id_idx').on(table.briefItemId),
     check(
       'clarification_questions_order_check',
-      sql`${table.priorityOrder} >= 1 and ${table.priorityOrder} <= 5`,
+      sql`${table.priorityOrder} >= 1 and ${table.priorityOrder} <= 10`,
     ),
     check(
       'clarification_questions_clarity_check',

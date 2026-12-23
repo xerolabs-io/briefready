@@ -204,6 +204,58 @@ export async function seedDemoWorkspaceProjects(
       },
     ]);
 
+    const p1LinkId = newId();
+    await tx.insert(clarificationLinks).values({
+      id: p1LinkId,
+      projectId: p1Id,
+      token: newClarificationToken(),
+      roundNumber: 1,
+      status: 'draft',
+      introMessage:
+        'Hi Aarav — thanks for reaching out about the Northstar Retail site! Before I lock in a quote and schedule, could you clarify a few quick details so we stay realistic on budget and launch?',
+      expiresAt: daysFromNow(7),
+    });
+
+    await tx.insert(clarificationQuestions).values([
+      {
+        id: newId(),
+        linkId: p1LinkId,
+        briefItemId: p1Items[3].id,
+        priorityOrder: 1,
+        questionText:
+          'Building client login, admin dashboard, and Stripe integration typically takes 28–40 hours. Should we launch a simpler phase-1 scope within $400, or adjust the budget and target date?',
+        whyItMatters:
+          'Resolves the scope vs. budget contradiction before starting build work.',
+      },
+      {
+        id: newId(),
+        linkId: p1LinkId,
+        briefItemId: p1Items[2].id,
+        priorityOrder: 2,
+        questionText:
+          'What target launch date works if we phase the login and dashboard after the core site goes live?',
+        whyItMatters: 'Replaces "ASAP / this Friday" with an achievable milestone.',
+      },
+      {
+        id: newId(),
+        linkId: p1LinkId,
+        briefItemId: p1Items[4].id,
+        priorityOrder: 3,
+        questionText:
+          'Who will provide the final logo files and page copy, and when will they be ready?',
+        whyItMatters: 'Prevents stalling mid-build waiting for branding and text.',
+      },
+      {
+        id: newId(),
+        linkId: p1LinkId,
+        briefItemId: p1Items[5].id,
+        priorityOrder: 4,
+        questionText:
+          'Which exact pages do you need at launch and what actions should admins perform in the dashboard?',
+        whyItMatters: 'Prevents open-ended page and feature expansion later.',
+      },
+    ]);
+
     // -----------------------------------------------------------------------
     // Project 2: Waiting on Client Reply (Active /q/<token> link)
     // -----------------------------------------------------------------------
@@ -632,7 +684,7 @@ export async function seedDemoWorkspaceProjects(
         role: 'assistant',
         messageKind: 'ai_analysis',
         content:
-          'Flagged High Risk (94/100): ~$400 conflicts with a 28–40h full-stack build (auth + dashboard + Stripe), deadline "ASAP / this Friday" is vague, and logo/copy ownership is undecided. Recommend clarifying MVP scope before quoting.',
+          'I reviewed Aarav Mehta\'s brief. Confirmed client login, admin dashboard, and Stripe integration, and flagged 4 open gaps—most notably that ~$400 and "by this Friday" conflicts with a 28–40h full-stack scope. Review or refine the 4 draft questions on the right, or ask me to reword them before generating the client link.',
         createdAt: hoursAgo(6),
       },
       {
@@ -648,7 +700,8 @@ export async function seedDemoWorkspaceProjects(
         projectId: p2Id,
         role: 'assistant',
         messageKind: 'ai_analysis',
-        content: `Confirmed Next.js landing + PostHog scope. Generated 4 clarification questions and live link /q/${p2Token} for Elena Vance to lock launch date and pricing copy.`,
+        content:
+          'Confirmed Next.js landing page and PostHog tracking requirements. Your 4 clarification questions have been approved and sent—waiting on Elena Vance to confirm the launch date, pricing copy ownership, and budget.',
         createdAt: hoursAgo(3),
       },
       {
@@ -665,7 +718,7 @@ export async function seedDemoWorkspaceProjects(
         role: 'assistant',
         messageKind: 'client_reply_summary',
         content:
-          'Client Marcus Chen submitted Round 1 answers: locked delivery for Jan 12 and confirmed staging + Figma access. Brief promoted to v2 (Ready to Build, 16h committed).',
+          'Marcus Chen replied to your clarification questions: delivery is confirmed for Jan 12 and staging store access with Figma specs is ready.',
         createdAt: minutesAgo(34),
       },
     ]);
@@ -676,8 +729,8 @@ export async function seedDemoWorkspaceProjects(
         workspaceId,
         projectId: p3Id,
         eventType: 'task_completed',
-        title: 'Completed: Run baseline Lighthouse & Web Vitals trace',
-        detail: 'Checkout Speed & CWV Optimization · 3h done',
+        title: 'Completed baseline Lighthouse & Web Vitals trace',
+        detail: 'Checkout Speed & CWV Optimization · 3h logged',
         createdAt: minutesAgo(14),
       },
       {
@@ -685,8 +738,8 @@ export async function seedDemoWorkspaceProjects(
         workspaceId,
         projectId: p3Id,
         eventType: 'client_replied',
-        title: 'Marcus Chen replied via clarification link',
-        detail: '2 questions confirmed → Brief updated v1 → v2 (Delivery Jan 12)',
+        title: 'Marcus Chen replied to your questions',
+        detail: 'Confirmed Jan 12 delivery date and staging access',
         createdAt: minutesAgo(35),
       },
       {
@@ -694,8 +747,8 @@ export async function seedDemoWorkspaceProjects(
         workspaceId,
         projectId: p3Id,
         eventType: 'scope_committed',
-        title: 'Scope committed for Checkout Speed & CWV Optimization',
-        detail: '16h reserved · $1,200 fixed budget locked',
+        title: 'Confirmed project scope for Kuro Gear',
+        detail: '16h estimated · $1,200 fixed budget',
         createdAt: minutesAgo(34),
       },
       {
@@ -703,8 +756,8 @@ export async function seedDemoWorkspaceProjects(
         workspaceId,
         projectId: p2Id,
         eventType: 'link_generated',
-        title: `Clarification link sent to Elena Vance`,
-        detail: `4 questions open on /q/${p2Token} · Launch date & tiers pending`,
+        title: 'Sent clarification questions to Elena Vance',
+        detail: '4 questions awaiting reply for SaaS Landing + Waitlist Funnel',
         createdAt: hoursAgo(3),
       },
       {
@@ -712,8 +765,8 @@ export async function seedDemoWorkspaceProjects(
         workspaceId,
         projectId: p1Id,
         eventType: 'gaps_flagged',
-        title: 'High-risk brief flagged: Modern Business Site + Payments',
-        detail: 'Priority 94 · Budget (~$400) vs full-stack scope contradiction',
+        title: 'Timeline and budget gaps flagged for Aarav Mehta',
+        detail: 'Modern Business Site + Payments · Needs deadline and scope alignment',
         createdAt: hoursAgo(6),
       },
     ]);

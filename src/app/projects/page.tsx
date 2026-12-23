@@ -1,12 +1,111 @@
 import type { Metadata } from 'next';
+import { desc, eq, inArray } from 'drizzle-orm';
+import { redirect } from 'next/navigation';
+import { Suspense } from 'react';
+import { DemoBannerActions } from '@/components/DemoBannerActions';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
+import {
+  ProjectsDirectory,
+  type ProjectCardItem,
+} from '@/components/projects/ProjectsDirectory';
+import { getDb } from '@/db';
+import { briefItems, clarificationLinks, projects, tasks } from '@/db/schema';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
   title: 'My Projects',
   robots: { index: false, follow: false },
 };
+
+async function ProjectsContent() {
+  const ctx = await getWorkspaceContext();
+  if (!ctx) {
+    redirect('/sign-in');
+  }
+
+  const db = getDb();
+
+  const workspaceProjects = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.workspaceId, ctx.workspace.id))
+    .orderBy(desc(projects.updatedAt), desc(projects.priorityScore));
+
+  const projectIds = workspaceProjects.map((p) => p.id);
+
+  const [items, links, workspaceTasks] = projectIds.length
+    ? await Promise.all([
+        db
+          .select()
+          .from(briefItems)
+          .where(inArray(briefItems.projectId, projectIds)),
+        db
+          .select()
+          .from(clarificationLinks)
+          .where(inArray(clarificationLinks.projectId, projectIds)),
+        db
+          .select()
+          .from(tasks)
+          .where(eq(tasks.workspaceId, ctx.workspace.id)),
+      ])
+    : [[], [], []];
+
+  const cards: ProjectCardItem[] = workspaceProjects.map((project) => {
+    const projectItems = items.filter((i) => i.projectId === project.id);
+    const projectLinks = links.filter((l) => l.projectId === project.id);
+    const activeLink = projectLinks.find((l) => l.status === 'active');
+    const hasSubmittedReply = projectLinks.some((l) => l.status === 'submitted');
+    const projectTasks = workspaceTasks.filter(
+      (t) => t.projectId === project.id,
+    );
+
+    return {
+      id: project.id,
+      title: project.title,
+      clientName: project.clientName,
+      triageStatus: project.triageStatus,
+      riskLevel: project.riskLevel,
+      summary: project.summary,
+      deadlineText: project.deadlineText,
+      budgetText: project.budgetText,
+      estimatedHoursMin: project.estimatedHoursMin,
+      estimatedHoursMax: project.estimatedHoursMax,
+      isCommitted: project.isCommitted,
+      confirmedCount: projectItems.filter((i) => i.status === 'confirmed')
+        .length,
+      unresolvedCount: projectItems.filter((i) => i.status !== 'confirmed')
+        .length,
+      totalTasks: projectTasks.length,
+      readyTasks: projectTasks.filter((t) => t.status === 'ready_to_start')
+        .length,
+      activeLinkToken: activeLink?.token ?? null,
+      hasSubmittedReply,
+      updatedAtIso: project.updatedAt.toISOString(),
+    };
+  });
+
+  const renderedAtIso = new Date().toISOString();
+
+  return (
+    <>
+      {ctx.mode === 'demo' && (
+        <div className="bento-card flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-5 py-3.5">
+          <p className="text-[13px] text-muted">
+            <strong className="font-semibold text-[var(--text-main)]">
+              Demo Mode:
+            </strong>{' '}
+            Previewing with sample client projects and live tools.
+          </p>
+          <DemoBannerActions />
+        </div>
+      )}
+
+      <ProjectsDirectory projects={cards} renderedAtIso={renderedAtIso} />
+    </>
+  );
+}
 
 export default function ProjectsIndexPage() {
   const clerkEnabled = hasClerkPublicConfig();
@@ -16,18 +115,18 @@ export default function ProjectsIndexPage() {
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col justify-between gap-4">
         <SiteHeader clerkEnabled={clerkEnabled} activeRoute="projects" />
 
-        <main className="flex-1">
-          <section className="bento-card rounded-[28px] p-7 sm:p-10">
-            <span className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-indigo-500">
-              Workspace
-            </span>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight">
-              My Projects
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm text-muted">
-              Projects page placeholder. Content will be added next.
-            </p>
-          </section>
+        <main className="flex-1 space-y-4">
+          <Suspense
+            fallback={
+              <div className="bento-card flex min-h-64 items-center justify-center rounded-[28px] p-8">
+                <p className="text-[14px] font-medium text-muted">
+                  Loading projects&hellip;
+                </p>
+              </div>
+            }
+          >
+            <ProjectsContent />
+          </Suspense>
         </main>
 
         <SiteFooter />

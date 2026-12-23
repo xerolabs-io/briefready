@@ -30,7 +30,7 @@ export async function POST() {
       id: workspaceId,
       demoSessionId,
       isDemo: true,
-      displayName: 'Judge Demo Workspace',
+      displayName: 'Workspace Overview',
       weeklyCapacityHours: 40,
       demoExpiresAt: expiresAt,
     });

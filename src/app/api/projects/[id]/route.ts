@@ -15,7 +15,7 @@ import {
   type BriefSnapshot,
 } from '@/db/schema';
 import { computePriorityAndRisk, scanMessageSignals } from '@/lib/analyzer/rules';
-import { newId } from '@/lib/ids';
+import { newClarificationToken, newId } from '@/lib/ids';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 const uuidSchema = z.string().uuid();
@@ -43,8 +43,33 @@ const patchProjectSchema = z.object({
     .object({
       questionId: z.string().uuid(),
       questionText: z.string().trim().min(5).max(320),
+      whyItMatters: z.string().trim().max(240).nullable().optional(),
     })
     .optional(),
+  questionAdd: z
+    .object({
+      linkId: z.string().uuid().optional(),
+      questionText: z.string().trim().min(5).max(320),
+      whyItMatters: z.string().trim().max(240).nullable().optional(),
+    })
+    .optional(),
+  questionDelete: z
+    .object({
+      questionId: z.string().uuid(),
+    })
+    .optional(),
+  introEdit: z
+    .object({
+      linkId: z.string().uuid(),
+      introMessage: z.string().trim().min(5).max(800),
+    })
+    .optional(),
+  approveLink: z
+    .object({
+      linkId: z.string().uuid(),
+    })
+    .optional(),
+  createDraftRound: z.boolean().optional(),
 });
 
 async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
@@ -246,10 +271,186 @@ export async function PATCH(
         .limit(1);
 
       if (qLink) {
+        const qUpdates: Partial<typeof clarificationQuestions.$inferInsert> = {
+          questionText: parsed.data.questionEdit.questionText,
+        };
+        if (parsed.data.questionEdit.whyItMatters !== undefined) {
+          qUpdates.whyItMatters = parsed.data.questionEdit.whyItMatters;
+        }
         await tx
           .update(clarificationQuestions)
-          .set({ questionText: parsed.data.questionEdit.questionText })
+          .set(qUpdates)
           .where(eq(clarificationQuestions.id, parsed.data.questionEdit.questionId));
+      }
+    }
+
+    if (parsed.data.introEdit) {
+      await tx
+        .update(clarificationLinks)
+        .set({ introMessage: parsed.data.introEdit.introMessage })
+        .where(
+          and(
+            eq(clarificationLinks.id, parsed.data.introEdit.linkId),
+            eq(clarificationLinks.projectId, id),
+          ),
+        );
+    }
+
+    if (parsed.data.questionAdd) {
+      const existingLinks = await tx
+        .select()
+        .from(clarificationLinks)
+        .where(eq(clarificationLinks.projectId, id))
+        .orderBy(desc(clarificationLinks.roundNumber));
+
+      let targetLink = parsed.data.questionAdd.linkId
+        ? existingLinks.find((l) => l.id === parsed.data.questionAdd!.linkId)
+        : existingLinks.find((l) => l.status === 'draft' || l.status === 'active');
+
+      if (!targetLink || targetLink.status === 'submitted' || targetLink.status === 'expired') {
+        const nextRound = (existingLinks[0]?.roundNumber ?? 0) + 1;
+        const [created] = await tx
+          .insert(clarificationLinks)
+          .values({
+            id: newId(),
+            projectId: id,
+            token: newClarificationToken(),
+            roundNumber: nextRound,
+            status: 'draft',
+            introMessage: `Hi ${existing.clientName} — thanks for your time on "${existing.title}". Could you clarify these details?`,
+            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+          })
+          .returning();
+        targetLink = created;
+      }
+
+      const currentQuestions = await tx
+        .select({ id: clarificationQuestions.id })
+        .from(clarificationQuestions)
+        .where(eq(clarificationQuestions.linkId, targetLink.id));
+
+      if (currentQuestions.length < 10) {
+        await tx.insert(clarificationQuestions).values({
+          id: newId(),
+          linkId: targetLink.id,
+          briefItemId: null,
+          priorityOrder: currentQuestions.length + 1,
+          questionText: parsed.data.questionAdd.questionText,
+          whyItMatters: parsed.data.questionAdd.whyItMatters ?? null,
+        });
+      }
+    }
+
+    if (parsed.data.questionDelete) {
+      const [qRow] = await tx
+        .select({
+          id: clarificationQuestions.id,
+          linkId: clarificationQuestions.linkId,
+          status: clarificationLinks.status,
+        })
+        .from(clarificationQuestions)
+        .innerJoin(
+          clarificationLinks,
+          eq(clarificationQuestions.linkId, clarificationLinks.id),
+        )
+        .where(
+          and(
+            eq(clarificationQuestions.id, parsed.data.questionDelete.questionId),
+            eq(clarificationLinks.projectId, id),
+          ),
+        )
+        .limit(1);
+
+      if (qRow && qRow.status !== 'submitted') {
+        await tx
+          .delete(clarificationQuestions)
+          .where(eq(clarificationQuestions.id, qRow.id));
+
+        const remaining = await tx
+          .select()
+          .from(clarificationQuestions)
+          .where(eq(clarificationQuestions.linkId, qRow.linkId))
+          .orderBy(asc(clarificationQuestions.priorityOrder));
+
+        for (let idx = 0; idx < remaining.length; idx++) {
+          await tx
+            .update(clarificationQuestions)
+            .set({ priorityOrder: idx + 1 })
+            .where(eq(clarificationQuestions.id, remaining[idx].id));
+        }
+      }
+    }
+
+    if (parsed.data.createDraftRound) {
+      const existingLinks = await tx
+        .select()
+        .from(clarificationLinks)
+        .where(eq(clarificationLinks.projectId, id))
+        .orderBy(desc(clarificationLinks.roundNumber));
+
+      const hasDraftOrActive = existingLinks.some(
+        (l) => l.status === 'draft' || l.status === 'active',
+      );
+      if (!hasDraftOrActive) {
+        const nextRound = (existingLinks[0]?.roundNumber ?? 0) + 1;
+        await tx.insert(clarificationLinks).values({
+          id: newId(),
+          projectId: id,
+          token: newClarificationToken(),
+          roundNumber: nextRound,
+          status: 'draft',
+          introMessage: `Hi ${existing.clientName} — thanks for the earlier details on "${existing.title}". Could you clarify one or two follow-up points?`,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        });
+      }
+    }
+
+    if (parsed.data.approveLink) {
+      const [target] = await tx
+        .select()
+        .from(clarificationLinks)
+        .where(
+          and(
+            eq(clarificationLinks.id, parsed.data.approveLink.linkId),
+            eq(clarificationLinks.projectId, id),
+          ),
+        )
+        .limit(1);
+
+      if (target && target.status === 'draft') {
+        const now = new Date();
+        const qs = await tx
+          .select({ id: clarificationQuestions.id })
+          .from(clarificationQuestions)
+          .where(eq(clarificationQuestions.linkId, target.id));
+
+        await tx
+          .update(clarificationLinks)
+          .set({
+            status: 'active',
+            token: target.token || newClarificationToken(),
+            expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+          })
+          .where(eq(clarificationLinks.id, target.id));
+
+        await tx.insert(activityEvents).values({
+          id: newId(),
+          workspaceId: workspaceCtx.workspace.id,
+          projectId: id,
+          eventType: 'link_generated',
+          title: `Clarification link ready for ${existing.clientName}`,
+          detail: `${qs.length} approved question${qs.length === 1 ? '' : 's'} ready to send`,
+          createdAt: now,
+        });
+
+        await tx.insert(projectMessages).values({
+          id: newId(),
+          projectId: id,
+          role: 'assistant',
+          messageKind: 'follow_up_draft',
+          content: `Approved! Your shareable client link with ${qs.length} question${qs.length === 1 ? '' : 's'} is now active. You can copy the ready-to-send message or review the Questions & Replies tab anytime.`,
+          createdAt: now,
+        });
       }
     }
 
@@ -395,7 +596,7 @@ export async function PATCH(
           workspaceId: workspaceCtx.workspace.id,
           projectId: id,
           eventType: 'version_updated',
-          title: `${existing.title} updated to v${nextVersion}`,
+          title: `Updated brief for ${existing.title}`,
           detail: `${prevItem.label} marked ${parsed.data.itemEdit.status}`,
         });
       }

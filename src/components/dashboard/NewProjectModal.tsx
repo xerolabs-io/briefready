@@ -69,13 +69,33 @@ export function NewProjectModal({
   const [submittingBatch, setSubmittingBatch] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  function resetForm() {
+    setTab('single');
+    setClientName('');
+    setProjectTitle('');
+    setRawMessage('');
+    setSubmittingSingle(false);
+    setBatchMode('csv');
+    setBatchContent('');
+    setSubmittingBatch(false);
+    setError(null);
+  }
+
+  function handleClose() {
+    resetForm();
+    onClose();
+  }
+
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        resetForm();
+        onClose();
+      }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -113,6 +133,7 @@ export function NewProjectModal({
         return;
       }
 
+      resetForm();
       onClose();
       router.push(`/projects/${data.project.id}`);
       router.refresh();
@@ -149,8 +170,7 @@ export function NewProjectModal({
         return;
       }
 
-      setBatchContent('');
-      setSubmittingBatch(false);
+      resetForm();
       onBatchComplete?.(
         `Analyzed and prioritized ${data.createdCount ?? 0} client brief(s).`,
       );
@@ -182,30 +202,27 @@ export function NewProjectModal({
       aria-modal="true"
       aria-labelledby="new-project-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="bento-card relative w-full max-w-2xl rounded-[28px] bg-white p-6 shadow-2xl sm:p-8 dark:bg-[#131520]">
+      <div className="bento-card relative w-full max-w-2xl rounded-[28px] bg-white p-6 text-[var(--text-main)] shadow-2xl sm:p-8 dark:bg-[#131520]">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-indigo-500">
-              New Client Intake
-            </span>
             <h2
               id="new-project-modal-title"
-              className="mt-0.5 text-2xl font-semibold tracking-tight"
+              className="text-xl font-semibold tracking-tight sm:text-2xl"
             >
-              Create a Client Project
+              New Project
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Paste a raw email or WhatsApp message &mdash; BriefReady extracts gaps,
-              flags risks, and prepares a client clarification link.
+              Paste a client message to check for missing details and prepare
+              follow-up questions.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close modal"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-main)] cursor-pointer"
           >
