@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
+import type { WorkspaceTaskRow } from '@/components/tasks/types';
 import { getDb } from '@/db';
 import { activityEvents, projects, tasks } from '@/db/schema';
 import { newId } from '@/lib/ids';
@@ -8,8 +9,23 @@ import { getWorkspaceContext } from '@/lib/workspace';
 
 const uuidSchema = z.string().uuid();
 
+const checklistItemSchema = z.object({
+  id: z.string().min(1).max(80),
+  text: z.string().trim().min(1).max(300),
+  done: z.boolean(),
+});
+
 const patchTaskSchema = z.object({
-  status: z.enum(['ready_to_start', 'blocked_waiting_on_client', 'done']),
+  title: z.string().trim().min(2).max(200).optional(),
+  status: z
+    .enum(['ready_to_start', 'blocked_waiting_on_client', 'done'])
+    .optional(),
+  priority: z.enum(['urgent', 'high', 'normal', 'low']).optional(),
+  estimatedHours: z.coerce.number().int().min(0).max(200).optional(),
+  dueDateIso: z.string().datetime({ offset: true }).nullable().optional(),
+  projectId: z.string().uuid().nullable().optional(),
+  notes: z.string().max(12000).nullable().optional(),
+  checklist: z.array(checklistItemSchema).max(40).optional(),
 });
 
 export async function PATCH(
@@ -30,12 +46,29 @@ export async function PATCH(
   const parsed = patchTaskSchema.safeParse(body);
   if (!parsed.success) {
     return Response.json(
-      { error: 'Invalid task status update', details: parsed.error.flatten() },
+      { error: 'Invalid task update', details: parsed.error.flatten() },
       { status: 400 },
     );
   }
 
   const db = getDb();
+
+  if (parsed.data.projectId) {
+    const [projCheck] = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.id, parsed.data.projectId),
+          eq(projects.workspaceId, workspaceCtx.workspace.id),
+        ),
+      )
+      .limit(1);
+
+    if (!projCheck) {
+      return Response.json({ error: 'Project not found' }, { status: 404 });
+    }
+  }
 
   const updated = await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -48,33 +81,80 @@ export async function PATCH(
 
     if (!existing) return null;
 
+    const updates: Partial<typeof tasks.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
+    if (parsed.data.title !== undefined) updates.title = parsed.data.title;
+    if (parsed.data.status !== undefined) updates.status = parsed.data.status;
+    if (parsed.data.priority !== undefined) {
+      updates.priority = parsed.data.priority;
+    }
+    if (parsed.data.estimatedHours !== undefined) {
+      updates.estimatedHours = parsed.data.estimatedHours;
+    }
+    if (parsed.data.dueDateIso !== undefined) {
+      updates.dueDate = parsed.data.dueDateIso
+        ? new Date(parsed.data.dueDateIso)
+        : null;
+    }
+    if (parsed.data.projectId !== undefined) {
+      updates.projectId = parsed.data.projectId;
+    }
+    if (parsed.data.notes !== undefined) {
+      updates.notes = parsed.data.notes;
+    }
+    if (parsed.data.checklist !== undefined) {
+      updates.checklistJson = parsed.data.checklist;
+    }
+
     const [row] = await tx
       .update(tasks)
-      .set({
-        status: parsed.data.status,
-        updatedAt: new Date(),
-      })
+      .set(updates)
       .where(eq(tasks.id, id))
       .returning();
 
-    if (existing.status !== 'done' && parsed.data.status === 'done') {
+    let projectTitle = 'Personal Workspace';
+    if (row.projectId) {
       const [proj] = await tx
         .select({ title: projects.title })
         .from(projects)
-        .where(eq(projects.id, existing.projectId))
+        .where(eq(projects.id, row.projectId))
         .limit(1);
+      if (proj) {
+        projectTitle = proj.title;
+      }
+    }
 
+    if (existing.status !== 'done' && row.status === 'done') {
       await tx.insert(activityEvents).values({
         id: newId(),
         workspaceId: workspaceCtx.workspace.id,
-        projectId: existing.projectId,
+        projectId: row.projectId,
         eventType: 'task_completed',
-        title: `Completed: ${existing.title}`,
-        detail: proj ? `${proj.title} · ${existing.estimatedHours}h` : undefined,
+        title: `Completed: ${row.title}`,
+        detail: `${projectTitle} · ${row.estimatedHours}h`,
       });
     }
 
-    return row;
+    const serialized: WorkspaceTaskRow = {
+      id: row.id,
+      projectId: row.projectId,
+      projectTitle,
+      briefItemId: row.briefItemId,
+      title: row.title,
+      status: row.status as WorkspaceTaskRow['status'],
+      priority: row.priority as WorkspaceTaskRow['priority'],
+      estimatedHours: row.estimatedHours,
+      dueDateIso: row.dueDate ? row.dueDate.toISOString() : null,
+      notes: row.notes ?? '',
+      checklist: Array.isArray(row.checklistJson) ? row.checklistJson : [],
+      position: row.position,
+      createdAtIso: row.createdAt.toISOString(),
+      updatedAtIso: row.updatedAt.toISOString(),
+    };
+
+    return serialized;
   });
 
   if (!updated) {
@@ -82,4 +162,33 @@ export async function PATCH(
   }
 
   return Response.json({ task: updated });
+}
+
+export async function DELETE(
+  _request: NextRequest,
+  ctx: RouteContext<'/api/tasks/[id]'>,
+) {
+  const workspaceCtx = await getWorkspaceContext();
+  if (!workspaceCtx) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const { id } = await ctx.params;
+  if (!uuidSchema.safeParse(id).success) {
+    return Response.json({ error: 'Invalid task ID' }, { status: 400 });
+  }
+
+  const db = getDb();
+  const deleted = await db
+    .delete(tasks)
+    .where(
+      and(eq(tasks.id, id), eq(tasks.workspaceId, workspaceCtx.workspace.id)),
+    )
+    .returning({ id: tasks.id });
+
+  if (deleted.length === 0) {
+    return Response.json({ error: 'Task not found' }, { status: 404 });
+  }
+
+  return Response.json({ deletedId: id });
 }

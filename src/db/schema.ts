@@ -12,6 +12,12 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
 export interface SnapshotItem {
   id: string;
   category: string;
@@ -274,16 +280,22 @@ export const tasks = pgTable(
     workspaceId: uuid('workspace_id')
       .notNull()
       .references(() => workspaces.id, { onDelete: 'cascade' }),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => projects.id, {
+      onDelete: 'cascade',
+    }),
     briefItemId: uuid('brief_item_id').references(() => briefItems.id, {
       onDelete: 'set null',
     }),
     title: text('title').notNull(),
     status: text('status').notNull().default('blocked_waiting_on_client'),
+    priority: text('priority').notNull().default('normal'),
     estimatedHours: integer('estimated_hours').notNull().default(2),
     dueDate: timestamp('due_date', { withTimezone: true }),
+    notes: text('notes'),
+    checklistJson: jsonb('checklist_json')
+      .$type<ChecklistItem[]>()
+      .notNull()
+      .default([]),
     position: integer('position').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -301,7 +313,46 @@ export const tasks = pgTable(
       'tasks_status_check',
       sql`${table.status} in ('ready_to_start', 'blocked_waiting_on_client', 'done')`,
     ),
+    check(
+      'tasks_priority_check',
+      sql`${table.priority} in ('urgent', 'high', 'normal', 'low')`,
+    ),
     check('tasks_estimated_hours_check', sql`${table.estimatedHours} >= 0`),
+  ],
+);
+
+export const workspaceNotes = pgTable(
+  'workspace_notes',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').references(() => projects.id, {
+      onDelete: 'set null',
+    }),
+    title: text('title').notNull().default('Untitled Note'),
+    category: text('category').notNull().default('general'),
+    content: text('content').notNull().default(''),
+    checklistJson: jsonb('checklist_json')
+      .$type<ChecklistItem[]>()
+      .notNull()
+      .default([]),
+    isPinned: boolean('is_pinned').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('workspace_notes_workspace_idx').on(table.workspaceId),
+    index('workspace_notes_project_idx').on(table.workspaceId, table.projectId),
+    check(
+      'workspace_notes_category_check',
+      sql`${table.category} in ('general', 'meeting', 'spec', 'checklist')`,
+    ),
   ],
 );
 
@@ -462,3 +513,4 @@ export type WorkerJob = typeof workerJobs.$inferSelect;
 export type ProjectMessage = typeof projectMessages.$inferSelect;
 export type ActivityEvent = typeof activityEvents.$inferSelect;
 export type ProjectDocument = typeof projectDocuments.$inferSelect;
+export type WorkspaceNote = typeof workspaceNotes.$inferSelect;

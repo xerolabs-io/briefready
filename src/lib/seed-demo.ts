@@ -10,6 +10,7 @@ import {
   projectMessages,
   projects,
   tasks,
+  workspaceNotes,
   type BriefSnapshot,
 } from '@/db/schema';
 import { newClarificationToken, newId } from '@/lib/ids';
@@ -428,8 +429,15 @@ export async function seedDemoWorkspaceProjects(
         briefItemId: p2Items[0].id,
         title: 'Scaffold Next.js landing layout & waitlist section',
         status: 'ready_to_start',
+        priority: 'high',
         estimatedHours: 4,
         dueDate: daysFromNow(3),
+        notes: 'Use existing Tailwind Bento tokens; keep waitlist email capture lightweight until PostHog event taxonomy is finalized.',
+        checklistJson: [
+          { id: newId(), text: 'Set up hero + waitlist email capture UI', done: true },
+          { id: newId(), text: 'Wire API route & confirmation state', done: false },
+          { id: newId(), text: 'Connect PostHog funnel event on signup', done: false },
+        ],
         position: 1,
       },
       {
@@ -439,8 +447,14 @@ export async function seedDemoWorkspaceProjects(
         briefItemId: p2Items[3].id,
         title: 'Finalize pricing section & PostHog funnel events (waiting on client)',
         status: 'blocked_waiting_on_client',
+        priority: 'normal',
         estimatedHours: 4,
         dueDate: daysFromNow(5),
+        notes: 'Blocked until Elena confirms final tier prices and copy ownership via her clarification link.',
+        checklistJson: [
+          { id: newId(), text: 'Verify Starter / Pro / Enterprise tier pricing', done: false },
+          { id: newId(), text: 'Map PostHog conversion event names', done: false },
+        ],
         position: 2,
       },
     ]);
@@ -613,8 +627,15 @@ export async function seedDemoWorkspaceProjects(
         briefItemId: p3Items[0].id,
         title: 'Eliminate render-blocking scripts & optimize hero LCP image',
         status: 'ready_to_start',
+        priority: 'urgent',
         estimatedHours: 6,
         dueDate: daysFromNow(4),
+        notes: 'Baseline LCP is 4.2s on mobile 4G. Preload hero media and defer third-party Shopify chat widgets until interaction.',
+        checklistJson: [
+          { id: newId(), text: 'Preload hero LCP image with fetchpriority=high', done: true },
+          { id: newId(), text: 'Defer non-critical app embeds in theme.liquid', done: false },
+          { id: newId(), text: 'Re-run Lighthouse verify target < 2.2s LCP', done: false },
+        ],
         position: 2,
       },
       {
@@ -624,8 +645,10 @@ export async function seedDemoWorkspaceProjects(
         briefItemId: p3Items[0].id,
         title: 'Profile checkout extension bundle & ship before/after report',
         status: 'ready_to_start',
+        priority: 'high',
         estimatedHours: 5,
         dueDate: daysFromNow(6),
+        notes: 'Bundle size trace + summary deck to attach when handing off before Jan 12 promo.',
         position: 3,
       },
     ]);
@@ -830,6 +853,40 @@ export async function seedDemoWorkspaceProjects(
         title: 'Timeline and budget gaps flagged for Aarav Mehta',
         detail: 'Modern Business Site + Payments · Needs deadline and scope alignment',
         createdAt: hoursAgo(6),
+      },
+    ]);
+
+    await tx.insert(workspaceNotes).values([
+      {
+        id: newId(),
+        workspaceId,
+        projectId: p3Id,
+        title: 'Kuro Gear — CWV Audit & Asset Notes',
+        category: 'spec',
+        isPinned: true,
+        content: `### Audit Targets (Before Jan 12)\n- Bring mobile **LCP** from 4.2s under **2.2s**\n- Audit checkout extension JS payload and trim unused polyfills\n- Deliver before/after Lighthouse PDF report prior to promo newsletter`,
+        checklistJson: [
+          { id: newId(), text: 'Confirm Shopify partner collaborator access works', done: true },
+          { id: newId(), text: 'Export baseline WebPageTest & Lighthouse JSON', done: true },
+          { id: newId(), text: 'Verify checkout extension INP under 150ms', done: false },
+        ],
+        createdAt: hoursAgo(2),
+        updatedAt: minutesAgo(20),
+      },
+      {
+        id: newId(),
+        workspaceId,
+        projectId: null,
+        title: 'Weekly Capacity & Scope Protection Checklist',
+        category: 'checklist',
+        isPinned: true,
+        content: `Keep weekly committed hours below **40h/week** so active client sprints never collide.\n\n> Never start unverified custom builds before client answers lock scope, deadline, and budget.`,
+        checklistJson: [
+          { id: newId(), text: 'Follow up with Elena Vance if launch date is missing by tomorrow', done: false },
+          { id: newId(), text: 'Send revised phased quote PDF to Aarav Mehta before Friday', done: false },
+        ],
+        createdAt: hoursAgo(5),
+        updatedAt: hoursAgo(1),
       },
     ]);
   });

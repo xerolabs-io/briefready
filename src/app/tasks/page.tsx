@@ -1,12 +1,151 @@
+import { asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
+import { DemoBannerActions } from '@/components/DemoBannerActions';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
+import { TasksWorkspace } from '@/components/tasks/TasksWorkspace';
+import type {
+  TaskProjectOption,
+  WorkspaceNoteRow,
+  WorkspaceTaskRow,
+} from '@/components/tasks/types';
+import { getDb } from '@/db';
+import {
+  clarificationLinks,
+  projects,
+  tasks,
+  workspaceNotes,
+} from '@/db/schema';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
-  title: 'To-Do',
+  title: 'To-Do & Workspace Notes',
   robots: { index: false, follow: false },
 };
+
+async function TasksContent() {
+  await connection();
+
+  const ctx = await getWorkspaceContext();
+  if (!ctx) {
+    redirect('/sign-in');
+  }
+
+  const db = getDb();
+  const [workspaceProjects, workspaceTasks, notesRows] = await Promise.all([
+    db
+      .select()
+      .from(projects)
+      .where(eq(projects.workspaceId, ctx.workspace.id))
+      .orderBy(desc(projects.updatedAt)),
+    db
+      .select()
+      .from(tasks)
+      .where(eq(tasks.workspaceId, ctx.workspace.id))
+      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+    db
+      .select()
+      .from(workspaceNotes)
+      .where(eq(workspaceNotes.workspaceId, ctx.workspace.id))
+      .orderBy(desc(workspaceNotes.isPinned), desc(workspaceNotes.updatedAt)),
+  ]);
+
+  const projectIds = workspaceProjects.map((p) => p.id);
+  const activeLinks = projectIds.length
+    ? await db
+        .select({
+          projectId: clarificationLinks.projectId,
+          token: clarificationLinks.token,
+          status: clarificationLinks.status,
+        })
+        .from(clarificationLinks)
+        .where(inArray(clarificationLinks.projectId, projectIds))
+    : [];
+
+  const activeTokenByProject = new Map<string, string>();
+  for (const link of activeLinks) {
+    if (link.status === 'active' && !activeTokenByProject.has(link.projectId)) {
+      activeTokenByProject.set(link.projectId, link.token);
+    }
+  }
+
+  const projectTitleById = new Map(
+    workspaceProjects.map((p) => [p.id, p.title]),
+  );
+
+  const projectOptions: TaskProjectOption[] = workspaceProjects.map((p) => ({
+    id: p.id,
+    title: p.title,
+    clientName: p.clientName,
+    triageStatus: p.triageStatus,
+    isCommitted: p.isCommitted,
+    activeLinkToken: activeTokenByProject.get(p.id) ?? null,
+  }));
+
+  const serializedTasks: WorkspaceTaskRow[] = workspaceTasks.map((t) => ({
+    id: t.id,
+    projectId: t.projectId,
+    projectTitle: t.projectId
+      ? (projectTitleById.get(t.projectId) ?? 'Client Project')
+      : 'Personal Workspace',
+    briefItemId: t.briefItemId,
+    title: t.title,
+    status: t.status as WorkspaceTaskRow['status'],
+    priority: t.priority as WorkspaceTaskRow['priority'],
+    estimatedHours: t.estimatedHours,
+    dueDateIso: t.dueDate ? t.dueDate.toISOString() : null,
+    notes: t.notes ?? '',
+    checklist: Array.isArray(t.checklistJson) ? t.checklistJson : [],
+    position: t.position,
+    createdAtIso: t.createdAt.toISOString(),
+    updatedAtIso: t.updatedAt.toISOString(),
+  }));
+
+  const serializedNotes: WorkspaceNoteRow[] = notesRows.map((n) => ({
+    id: n.id,
+    projectId: n.projectId,
+    projectTitle: n.projectId
+      ? (projectTitleById.get(n.projectId) ?? null)
+      : null,
+    title: n.title,
+    category: n.category as WorkspaceNoteRow['category'],
+    content: n.content,
+    checklist: Array.isArray(n.checklistJson) ? n.checklistJson : [],
+    isPinned: n.isPinned,
+    createdAtIso: n.createdAt.toISOString(),
+    updatedAtIso: n.updatedAt.toISOString(),
+  }));
+
+  const committedHours = workspaceProjects
+    .filter(
+      (p) =>
+        p.isCommitted &&
+        p.triageStatus !== 'completed' &&
+        p.triageStatus !== 'archived',
+    )
+    .reduce(
+      (sum, p) => sum + (p.estimatedHoursMax ?? p.estimatedHoursMin ?? 0),
+      0,
+    );
+
+  return (
+    <>
+      {ctx.mode === 'demo' && <DemoBannerActions />}
+      <TasksWorkspace
+        initialTasks={serializedTasks}
+        initialNotes={serializedNotes}
+        projects={projectOptions}
+        weeklyCapacityHours={ctx.workspace.weeklyCapacityHours}
+        committedHours={committedHours}
+        renderedAtIso={new Date().toISOString()}
+      />
+    </>
+  );
+}
 
 export default function TasksPage() {
   const clerkEnabled = hasClerkPublicConfig();
@@ -17,17 +156,17 @@ export default function TasksPage() {
         <SiteHeader clerkEnabled={clerkEnabled} activeRoute="tasks" />
 
         <main className="flex-1">
-          <section className="bento-card rounded-[28px] p-7 sm:p-10">
-            <span className="font-mono text-xs font-semibold uppercase tracking-[0.18em] text-indigo-500">
-              Execution
-            </span>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight">
-              To-Do &amp; Commitments
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm text-muted">
-              To-Do page placeholder. Content will be added next.
-            </p>
-          </section>
+          <Suspense
+            fallback={
+              <div className="bento-card flex min-h-72 items-center justify-center rounded-[28px] p-8">
+                <p className="text-[14px] font-medium text-muted">
+                  Loading tasks and notes&hellip;
+                </p>
+              </div>
+            }
+          >
+            <TasksContent />
+          </Suspense>
         </main>
 
         <SiteFooter />

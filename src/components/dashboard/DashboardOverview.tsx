@@ -52,7 +52,7 @@ export interface DashboardActivityItem {
 
 export interface DashboardTaskItem {
   id: string;
-  projectId: string;
+  projectId: string | null;
   projectTitle: string;
   title: string;
   status: 'ready_to_start' | 'blocked_waiting_on_client' | 'done';
@@ -713,12 +713,16 @@ export function DashboardOverview({
                             {task.title}
                           </p>
                           <p className="mt-1 text-[13px] text-muted">
-                            <Link
-                              href={`/projects/${task.projectId}`}
-                              className="hover:text-indigo-500 hover:underline"
-                            >
-                              {task.projectTitle}
-                            </Link>
+                            {task.projectId ? (
+                              <Link
+                                href={`/projects/${task.projectId}`}
+                                className="hover:text-indigo-500 hover:underline"
+                              >
+                                {task.projectTitle}
+                              </Link>
+                            ) : (
+                              <span>{task.projectTitle}</span>
+                            )}
                             <span> &middot; {task.estimatedHours} hrs est.</span>
                           </p>
                         </div>

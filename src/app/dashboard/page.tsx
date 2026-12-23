@@ -140,7 +140,9 @@ async function DashboardContent() {
   const taskItems: DashboardTaskItem[] = workspaceTasks.map((t) => ({
     id: t.id,
     projectId: t.projectId,
-    projectTitle: projectById.get(t.projectId)?.title ?? 'Client Project',
+    projectTitle: t.projectId
+      ? (projectById.get(t.projectId)?.title ?? 'Client Project')
+      : 'Personal Workspace',
     title: t.title,
     status: t.status as DashboardTaskItem['status'],
     estimatedHours: t.estimatedHours,
