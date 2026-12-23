@@ -128,9 +128,8 @@ export function PrivacyPolicyView() {
                 key={section.id}
                 href={`#${section.id}`}
                 onClick={() => setActiveId(section.id)}
-                className={`block rounded-xl px-3 py-1.5 text-muted transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-main)] ${
-                  activeId === section.id ? 'is-active' : ''
-                }`}
+                className={`block rounded-xl px-3 py-1.5 text-muted transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-main)] ${activeId === section.id ? 'is-active' : ''
+                  }`}
               >
                 {section.label}
               </a>
@@ -548,8 +547,7 @@ export function PrivacyPolicyView() {
             </p>
             <div className="bg-subtle space-y-1 rounded-2xl border border-[var(--border-subtle)] p-4 font-mono text-[13.5px]">
               <div>Platform: BriefReady (Team 8 Bits)</div>
-              <div>Email: privacy@briefready.app</div>
-              <div>Website: https://briefready.app</div>
+              <div>Website: https://briefready4u.vercel.app</div>
             </div>
             <p className="pt-3 font-semibold tracking-tight">
               BriefReady &ndash; Clarity Before Commitment.
