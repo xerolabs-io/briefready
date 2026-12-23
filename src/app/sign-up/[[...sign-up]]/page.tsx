@@ -11,6 +11,13 @@ export const metadata: Metadata = {
   title: 'Create Account',
   description:
     'Create your BriefReady workspace with Google or launch an isolated live demo workspace.',
+  alternates: { canonical: '/sign-up' },
+  openGraph: {
+    title: 'Create Account | BriefReady',
+    description:
+      'Create a BriefReady workspace with Google or explore the live demo.',
+    url: '/sign-up',
+  },
 };
 
 export default function SignUpPage() {

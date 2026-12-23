@@ -6,8 +6,21 @@ import { hasClerkPublicConfig } from '@/lib/clerk-config';
 
 export const metadata: Metadata = {
   title: 'Roadmap',
-  description: 'BriefReady upcoming features, future plans, and live product milestones.',
+  description:
+    'Explore live BriefReady capabilities, in-progress milestones, and upcoming features for freelancers and studios.',
   alternates: { canonical: '/roadmap' },
+  openGraph: {
+    title: 'Product Roadmap | BriefReady',
+    description:
+      'Explore live BriefReady features, active builds, and upcoming 2027 milestones.',
+    url: '/roadmap',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Product Roadmap | BriefReady',
+    description:
+      'Explore live BriefReady features, active builds, and upcoming 2027 milestones.',
+  },
 };
 
 export default function RoadmapPage() {

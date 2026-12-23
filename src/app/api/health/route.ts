@@ -18,7 +18,7 @@ export async function GET() {
       databaseConnected = true;
     } catch (error) {
       databaseError =
-        error instanceof Error ? error.message : 'Failed to connect to Neon DB';
+        error instanceof Error ? error.message : 'Failed to connect to database';
     }
   }
 

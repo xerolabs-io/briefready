@@ -138,6 +138,7 @@ export async function POST(
 
     let updatedLinkId: string | null = latestLink?.id ?? null;
     let questionsUpdated = false;
+    let assistantContent = copilotResult.reply;
 
     const wantsDraftUpdate =
       copilotResult.questionDrafts !== null ||
@@ -145,55 +146,63 @@ export async function POST(
 
     if (wantsDraftUpdate) {
       let targetLink = latestLink;
-      if (
-        !targetLink ||
-        targetLink.status === 'submitted' ||
-        targetLink.status === 'expired'
-      ) {
-        const nextRound = (latestLink?.roundNumber ?? 0) + 1;
-        const [createdLink] = await tx
-          .insert(clarificationLinks)
-          .values({
-            id: newId(),
-            projectId: id,
-            token: newClarificationToken(),
-            roundNumber: nextRound,
-            status: 'draft',
-            introMessage:
-              copilotResult.updatedIntroMessage ??
-              `Hi ${project.clientName} — could you clarify a few quick details for "${project.title}"?`,
-            expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
-          })
-          .returning();
-        targetLink = createdLink;
-      } else if (copilotResult.updatedIntroMessage) {
-        await tx
-          .update(clarificationLinks)
-          .set({ introMessage: copilotResult.updatedIntroMessage })
-          .where(eq(clarificationLinks.id, targetLink.id));
-      }
+      if (targetLink && targetLink.status === 'active') {
+        // Protect already-shared live /q/<token> links so open client forms never
+        // break or lose question UUIDs mid-session.
+        if (copilotResult.questionDrafts && copilotResult.questionDrafts.length > 0) {
+          assistantContent += `\n\n*(Round ${targetLink.roundNumber}'s client link is already active, so its live questions were kept intact to protect any open client response session. You can edit wording individually or start a follow-up round after submission.)*`;
+        }
+      } else {
+        if (
+          !targetLink ||
+          targetLink.status === 'submitted' ||
+          targetLink.status === 'expired'
+        ) {
+          const nextRound = (latestLink?.roundNumber ?? 0) + 1;
+          const [createdLink] = await tx
+            .insert(clarificationLinks)
+            .values({
+              id: newId(),
+              projectId: id,
+              token: newClarificationToken(),
+              roundNumber: nextRound,
+              status: 'draft',
+              introMessage:
+                copilotResult.updatedIntroMessage ??
+                `Hi ${project.clientName} — could you clarify a few quick details for "${project.title}"?`,
+              expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+            })
+            .returning();
+          targetLink = createdLink;
+        } else if (copilotResult.updatedIntroMessage) {
+          await tx
+            .update(clarificationLinks)
+            .set({ introMessage: copilotResult.updatedIntroMessage })
+            .where(eq(clarificationLinks.id, targetLink.id));
+        }
 
-      updatedLinkId = targetLink.id;
+        updatedLinkId = targetLink.id;
 
-      if (
-        copilotResult.questionDrafts &&
-        copilotResult.questionDrafts.length > 0
-      ) {
-        await tx
-          .delete(clarificationQuestions)
-          .where(eq(clarificationQuestions.linkId, targetLink.id));
+        if (
+          copilotResult.questionDrafts &&
+          copilotResult.questionDrafts.length > 0
+        ) {
+          await tx
+            .delete(clarificationQuestions)
+            .where(eq(clarificationQuestions.linkId, targetLink.id));
 
-        await tx.insert(clarificationQuestions).values(
-          copilotResult.questionDrafts.slice(0, 10).map((q, idx) => ({
-            id: newId(),
-            linkId: targetLink.id,
-            briefItemId: null,
-            priorityOrder: idx + 1,
-            questionText: q.questionText,
-            whyItMatters: q.whyItMatters ?? null,
-          })),
-        );
-        questionsUpdated = true;
+          await tx.insert(clarificationQuestions).values(
+            copilotResult.questionDrafts.slice(0, 10).map((q, idx) => ({
+              id: newId(),
+              linkId: targetLink.id,
+              briefItemId: null,
+              priorityOrder: idx + 1,
+              questionText: q.questionText,
+              whyItMatters: q.whyItMatters ?? null,
+            })),
+          );
+          questionsUpdated = true;
+        }
       }
     }
 
@@ -231,7 +240,7 @@ export async function POST(
         projectId: id,
         role: 'assistant',
         messageKind: 'chat',
-        content: copilotResult.reply,
+        content: assistantContent,
         metadataJson: {
           providerUsed: copilotResult.providerUsed,
           questionsUpdated,

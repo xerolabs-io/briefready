@@ -14,7 +14,7 @@ export async function POST() {
     return NextResponse.json(
       {
         error:
-          'Neon DATABASE_URL is not configured yet. Add DATABASE_URL to .env and push the Drizzle schema first.',
+          'DATABASE_URL is not configured yet. Add DATABASE_URL to .env and push the schema first.',
       },
       { status: 503 },
     );
@@ -62,7 +62,7 @@ export async function POST() {
     return NextResponse.json(
       {
         error:
-          'Could not connect to Neon DB or seed demo workspace. Check DATABASE_URL, DNS resolution, and run npm run db:push.',
+          'Could not connect to database or seed demo workspace. Check DATABASE_URL and run npm run db:push.',
       },
       { status: 500 },
     );

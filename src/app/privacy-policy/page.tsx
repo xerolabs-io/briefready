@@ -6,8 +6,21 @@ import { hasClerkPublicConfig } from '@/lib/clerk-config';
 
 export const metadata: Metadata = {
   title: 'Privacy Policy',
-  description: 'BriefReady privacy and client data handling policy.',
+  description:
+    'Learn how BriefReady collects, processes, and protects client briefs, clarification links, and workspace data.',
   alternates: { canonical: '/privacy-policy' },
+  openGraph: {
+    title: 'Privacy Policy | BriefReady',
+    description:
+      'BriefReady privacy, AI data processing, and security practices.',
+    url: '/privacy-policy',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'Privacy Policy | BriefReady',
+    description:
+      'BriefReady privacy, AI data processing, and security practices.',
+  },
 };
 
 export default function PrivacyPolicyPage() {

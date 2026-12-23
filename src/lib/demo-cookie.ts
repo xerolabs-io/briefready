@@ -5,6 +5,11 @@ function getSecret(): string {
   const configured = process.env.DEMO_SESSION_SECRET?.trim();
   if (configured) return configured;
 
+  const clerkFallback = process.env.CLERK_SECRET_KEY?.trim();
+  if (clerkFallback) {
+    return `briefready-demo-signing:${clerkFallback}`;
+  }
+
   if (process.env.NODE_ENV === 'production') {
     throw new Error('DEMO_SESSION_SECRET must be set in production.');
   }

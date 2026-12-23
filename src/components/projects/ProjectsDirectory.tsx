@@ -17,6 +17,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState, type MouseEvent } from 'react';
 import { SpotlightCard } from '@/components/SpotlightCard';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
+import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
 
 export interface ProjectCardItem {
   id: string;
@@ -109,6 +110,10 @@ export function ProjectsDirectory({
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [deletedIds, setDeletedIds] = useState<Record<string, boolean>>({});
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [notice, setNotice] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -153,13 +158,20 @@ export function ProjectsDirectory({
     }, 2000);
   }
 
-  async function handleDeleteProject(
+  function requestDeleteProject(
     e: MouseEvent,
     projectId: string,
     title: string,
   ) {
     e.stopPropagation();
     if (deletingId) return;
+    setNotice(null);
+    setDeleteTarget({ id: projectId, title });
+  }
+
+  async function handleConfirmDeleteProject() {
+    if (!deleteTarget || deletingId) return;
+    const { id: projectId, title } = deleteTarget;
     setDeletingId(projectId);
     setNotice(null);
 
@@ -172,6 +184,7 @@ export function ProjectsDirectory({
         return;
       }
       setDeletedIds((prev) => ({ ...prev, [projectId]: true }));
+      setDeleteTarget(null);
       setNotice({ type: 'success', text: `Removed "${title}".` });
       router.refresh();
     } finally {
@@ -356,7 +369,7 @@ export function ProjectsDirectory({
                       <button
                         type="button"
                         onClick={(e) =>
-                          handleDeleteProject(e, project.id, project.title)
+                          requestDeleteProject(e, project.id, project.title)
                         }
                         disabled={deletingId === project.id}
                         aria-label={`Delete ${project.title}`}
@@ -497,6 +510,15 @@ export function ProjectsDirectory({
           open
           onClose={() => setModalOpen(false)}
           onBatchComplete={(msg) => setNotice({ type: 'success', text: msg })}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeleteProjectModal
+          projectTitle={deleteTarget.title}
+          deleting={deletingId === deleteTarget.id}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDeleteProject}
         />
       )}
     </div>

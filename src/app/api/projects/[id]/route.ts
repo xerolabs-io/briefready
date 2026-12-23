@@ -261,11 +261,24 @@ export async function PATCH(
     if (parsed.data.budgetText !== undefined) {
       projectUpdates.budgetText = parsed.data.budgetText;
     }
-    if (parsed.data.estimatedHoursMin !== undefined) {
-      projectUpdates.estimatedHoursMin = parsed.data.estimatedHoursMin;
-    }
-    if (parsed.data.estimatedHoursMax !== undefined) {
-      projectUpdates.estimatedHoursMax = parsed.data.estimatedHoursMax;
+    if (
+      parsed.data.estimatedHoursMin !== undefined ||
+      parsed.data.estimatedHoursMax !== undefined
+    ) {
+      const nextMin =
+        parsed.data.estimatedHoursMin ?? existing.estimatedHoursMin;
+      let nextMax =
+        parsed.data.estimatedHoursMax ?? existing.estimatedHoursMax;
+
+      if (nextMin !== null && nextMax !== null && nextMin > nextMax) {
+        nextMax = nextMin;
+      }
+      if (nextMin !== null) {
+        projectUpdates.estimatedHoursMin = nextMin;
+      }
+      if (nextMax !== null) {
+        projectUpdates.estimatedHoursMax = nextMax;
+      }
     }
 
     if (parsed.data.questionEdit) {
@@ -280,6 +293,7 @@ export async function PATCH(
           and(
             eq(clarificationQuestions.id, parsed.data.questionEdit.questionId),
             eq(clarificationLinks.projectId, id),
+            inArray(clarificationLinks.status, ['draft', 'active']),
           ),
         )
         .limit(1);
@@ -306,6 +320,7 @@ export async function PATCH(
           and(
             eq(clarificationLinks.id, parsed.data.introEdit.linkId),
             eq(clarificationLinks.projectId, id),
+            inArray(clarificationLinks.status, ['draft', 'active']),
           ),
         );
     }
@@ -375,22 +390,30 @@ export async function PATCH(
         )
         .limit(1);
 
-      if (qRow && qRow.status !== 'submitted') {
-        await tx
-          .delete(clarificationQuestions)
-          .where(eq(clarificationQuestions.id, qRow.id));
-
-        const remaining = await tx
-          .select()
+      if (qRow && (qRow.status === 'draft' || qRow.status === 'active')) {
+        const currentInLink = await tx
+          .select({ id: clarificationQuestions.id })
           .from(clarificationQuestions)
-          .where(eq(clarificationQuestions.linkId, qRow.linkId))
-          .orderBy(asc(clarificationQuestions.priorityOrder));
+          .where(eq(clarificationQuestions.linkId, qRow.linkId));
 
-        for (let idx = 0; idx < remaining.length; idx++) {
+        // Keep at least 1 question on already-active /q/<token> links
+        if (!(qRow.status === 'active' && currentInLink.length <= 1)) {
           await tx
-            .update(clarificationQuestions)
-            .set({ priorityOrder: idx + 1 })
-            .where(eq(clarificationQuestions.id, remaining[idx].id));
+            .delete(clarificationQuestions)
+            .where(eq(clarificationQuestions.id, qRow.id));
+
+          const remaining = await tx
+            .select()
+            .from(clarificationQuestions)
+            .where(eq(clarificationQuestions.linkId, qRow.linkId))
+            .orderBy(asc(clarificationQuestions.priorityOrder));
+
+          for (let idx = 0; idx < remaining.length; idx++) {
+            await tx
+              .update(clarificationQuestions)
+              .set({ priorityOrder: idx + 1 })
+              .where(eq(clarificationQuestions.id, remaining[idx].id));
+          }
         }
       }
     }

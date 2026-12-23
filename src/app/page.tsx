@@ -7,11 +7,25 @@ import { WhoNeedsAndChecklistSection } from '@/components/landing/WhoNeedsAndChe
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
 
 export const metadata: Metadata = {
-  title: 'BriefReady — Clarify Before You Commit',
+  title: {
+    absolute: 'BriefReady — Clarify Before You Commit',
+  },
   description:
-    'BriefReady helps freelancers and small teams solve unclear client requirements, flag missing details, and lock scope before starting a project.',
+    'BriefReady helps freelancers and small teams turn unclear client requests into verified briefs, one-time clarification links, and structured tasks before starting work.',
   alternates: {
     canonical: '/',
+  },
+  openGraph: {
+    title: 'BriefReady — Clarify Before You Commit',
+    description:
+      'Flag vague client requests, generate one-time clarification links, and protect weekly capacity before committing.',
+    url: '/',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'BriefReady — Clarify Before You Commit',
+    description:
+      'Flag vague client requests, generate one-time clarification links, and protect weekly capacity before committing.',
   },
 };
 

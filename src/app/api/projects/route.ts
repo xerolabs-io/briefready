@@ -68,8 +68,9 @@ export async function GET(request: NextRequest) {
           confirmed: pItems.filter((i) => i.status === 'confirmed').length,
           unclear: pItems.filter((i) => i.status === 'unclear').length,
           missing: pItems.filter((i) => i.status === 'missing').length,
-          contradictions: pItems.filter((i) => i.category === 'contradiction')
-            .length,
+          contradictions: pItems.filter(
+            (i) => i.category === 'contradiction' && i.status !== 'confirmed',
+          ).length,
         },
         activeLinkToken: activeLink?.token ?? null,
       };

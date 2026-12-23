@@ -10,12 +10,11 @@ import {
   MessageSquareText,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'react';
+import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
 import { ProjectBriefTab } from '@/components/project/ProjectBriefTab';
 import { ProjectChatTab } from '@/components/project/ProjectChatTab';
 import { ProjectQuestionsTab } from '@/components/project/ProjectQuestionsTab';
@@ -101,29 +100,6 @@ export function ProjectRoom({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
-
-  const expectedDeletePhrase = `delete ${project.title}`;
-  const canConfirmDelete =
-    deleteConfirmInput.trim() === expectedDeletePhrase;
-
-  useEffect(() => {
-    if (!deleteModalOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        setDeleteModalOpen(false);
-        setDeleteConfirmInput('');
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [deleteModalOpen]);
 
   const activeLink = links.find((l) => l.status === 'active') ?? null;
   const statusPill = getHeaderStatusPill(project, links);
@@ -168,13 +144,18 @@ export function ProjectRoom({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setFeedback('Could not save that change. Please try again.');
+        return;
+      }
       const detail = await res.json();
       applyServerDetail(detail);
       if (successMessage) {
         setFeedback(successMessage);
       }
       router.refresh();
+    } catch {
+      setFeedback('Network error while saving changes. Please retry.');
     } finally {
       setBusyAction(null);
     }
@@ -206,6 +187,7 @@ export function ProjectRoom({
         setMessages((prev) =>
           prev.filter((m) => m.id !== optimisticUserMsg.id),
         );
+        setFeedback('Assistant could not respond right now. Please try again.');
         return;
       }
 
@@ -237,6 +219,9 @@ export function ProjectRoom({
           return [data.latestLink!, ...prev];
         });
       }
+    } catch {
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticUserMsg.id));
+      setFeedback('Network error reaching assistant. Please try again.');
     } finally {
       setSendingChat(false);
     }
@@ -378,10 +363,7 @@ export function ProjectRoom({
 
             <button
               type="button"
-              onClick={() => {
-                setDeleteConfirmInput('');
-                setDeleteModalOpen(true);
-              }}
+              onClick={() => setDeleteModalOpen(true)}
               aria-label="Delete project"
               className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:border-rose-500/40 hover:text-rose-500 cursor-pointer"
             >
@@ -568,107 +550,14 @@ export function ProjectRoom({
       )}
       </div>
 
-      {deleteModalOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="animate-backdrop-in fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/55 px-4 pt-24 pb-8 backdrop-blur-md sm:pt-28"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-dialog-title"
-            onClick={(e) => {
-              if (e.target === e.currentTarget && busyAction !== 'delete') {
-                setDeleteModalOpen(false);
-                setDeleteConfirmInput('');
-              }
-            }}
-          >
-            <div className="animate-modal-in bento-card relative w-full max-w-md rounded-[28px] bg-white p-6 text-[#111827] shadow-2xl sm:p-7 dark:bg-[#131520] dark:text-[#f5f6fa]">
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <h2
-                    id="delete-dialog-title"
-                    className="text-lg font-semibold tracking-tight"
-                  >
-                    Delete project?
-                  </h2>
-                  <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#6b7280] dark:text-[#a1a1aa]">
-                    This permanently removes{' '}
-                    <strong className="font-semibold text-[#111827] dark:text-white">
-                      {project.title}
-                    </strong>
-                    , its assistant conversation, client questions, and linked
-                    tasks.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={busyAction === 'delete'}
-                  onClick={() => {
-                    setDeleteModalOpen(false);
-                    setDeleteConfirmInput('');
-                  }}
-                  aria-label="Close delete dialog"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[#6b7280] transition hover:bg-black/5 hover:text-[#111827] dark:text-[#a1a1aa] dark:hover:bg-white/10 dark:hover:text-white cursor-pointer"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="mt-5 space-y-2">
-                <label
-                  htmlFor="delete-confirm-input"
-                  className="block text-[12.5px] font-medium text-[#6b7280] dark:text-[#a1a1aa]"
-                >
-                  Type{' '}
-                  <code className="rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-[#111827] dark:bg-white/10 dark:text-white">
-                    {expectedDeletePhrase}
-                  </code>{' '}
-                  to confirm:
-                </label>
-                <input
-                  id="delete-confirm-input"
-                  type="text"
-                  autoFocus
-                  value={deleteConfirmInput}
-                  onChange={(e) => setDeleteConfirmInput(e.target.value)}
-                  placeholder={expectedDeletePhrase}
-                  className="min-h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-[#f4f4f6] px-3.5 py-2 text-[13.5px] text-[#111827] placeholder:text-[#9ca3af] focus:outline-none focus:ring-2 focus:ring-rose-500/40 dark:bg-[#1e2130] dark:text-white dark:placeholder:text-[#71717a]"
-                />
-              </div>
-
-              <div className="mt-6 flex justify-end gap-2.5">
-                <button
-                  type="button"
-                  disabled={busyAction === 'delete'}
-                  onClick={() => {
-                    setDeleteModalOpen(false);
-                    setDeleteConfirmInput('');
-                  }}
-                  className="rounded-full border border-[var(--border-subtle)] px-4 py-2 text-xs font-semibold text-[#111827] transition hover:bg-black/5 dark:text-[#f5f6fa] dark:hover:bg-white/10 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!canConfirmDelete || busyAction === 'delete'}
-                  onClick={() => void handleDeleteConfirmed()}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
-                >
-                  {busyAction === 'delete' && (
-                    <Loader2
-                      className="h-3.5 w-3.5 animate-spin"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span>Delete Project</span>
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
+      {deleteModalOpen && (
+        <DeleteProjectModal
+          projectTitle={project.title}
+          deleting={busyAction === 'delete'}
+          onCancel={() => setDeleteModalOpen(false)}
+          onConfirm={handleDeleteConfirmed}
+        />
+      )}
     </div>
   );
 }

@@ -762,18 +762,23 @@ export function ProjectChatTab({
                                       />
                                       <span>Edit</span>
                                     </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyAction === `del-q-${q.id}`}
-                                      onClick={() => void onDeleteQuestion(q.id)}
-                                      aria-label={`Remove question ${q.priorityOrder}`}
-                                      className="text-muted transition-colors hover:text-rose-500 cursor-pointer"
-                                    >
-                                      <Trash2
-                                        className="h-3.5 w-3.5"
-                                        aria-hidden="true"
-                                      />
-                                    </button>
+                                    {!(
+                                      editableLink.status === 'active' &&
+                                      editableLink.questions.length <= 1
+                                    ) && (
+                                      <button
+                                        type="button"
+                                        disabled={busyAction === `del-q-${q.id}`}
+                                        onClick={() => void onDeleteQuestion(q.id)}
+                                        aria-label={`Remove question ${q.priorityOrder}`}
+                                        className="text-muted transition-colors hover:text-rose-500 cursor-pointer"
+                                      >
+                                        <Trash2
+                                          className="h-3.5 w-3.5"
+                                          aria-hidden="true"
+                                        />
+                                      </button>
+                                    )}
                                   </div>
                                 )}
                               </div>

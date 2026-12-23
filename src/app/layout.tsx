@@ -2,6 +2,7 @@ import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata, Viewport } from 'next';
 import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import { getSiteUrl } from '@/lib/site-url';
 import './globals.css';
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -16,10 +17,11 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ['400', '500', '600'],
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000';
+const siteUrl = getSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+  applicationName: 'BriefReady',
   title: {
     default: 'BriefReady — Clarify Before You Commit',
     template: '%s | BriefReady',

@@ -11,6 +11,13 @@ export const metadata: Metadata = {
   title: 'Sign In',
   description:
     'Sign in to BriefReady with Google or launch an isolated live demo workspace pre-loaded with 3 realistic client scenarios.',
+  alternates: { canonical: '/sign-in' },
+  openGraph: {
+    title: 'Sign In | BriefReady',
+    description:
+      'Sign in with Google or launch an isolated BriefReady demo workspace.',
+    url: '/sign-in',
+  },
 };
 
 export default function SignInPage() {

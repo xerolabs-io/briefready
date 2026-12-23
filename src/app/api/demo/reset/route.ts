@@ -29,7 +29,7 @@ export async function POST() {
   } catch (error) {
     console.error('Failed to reset demo workspace:', error);
     return NextResponse.json(
-      { error: 'Failed to reset demo workspace in Neon DB.' },
+      { error: 'Failed to reset demo workspace.' },
       { status: 500 },
     );
   }

@@ -134,7 +134,17 @@ async function TasksContent() {
 
   return (
     <>
-      {ctx.mode === 'demo' && <DemoBannerActions />}
+      {ctx.mode === 'demo' && (
+        <div className="bento-card mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-5 py-3.5">
+          <p className="text-[13px] text-muted">
+            <strong className="font-semibold text-[var(--text-main)]">
+              Demo Mode:
+            </strong>{' '}
+            Previewing with sample tasks, notes, and client projects.
+          </p>
+          <DemoBannerActions />
+        </div>
+      )}
       <TasksWorkspace
         initialTasks={serializedTasks}
         initialNotes={serializedNotes}
