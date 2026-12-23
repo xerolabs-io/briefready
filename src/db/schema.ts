@@ -411,6 +411,46 @@ export const activityEvents = pgTable(
   ],
 );
 
+export interface DocumentSection {
+  heading: string;
+  body: string;
+  bullets?: string[];
+}
+
+export const projectDocuments = pgTable(
+  'project_documents',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    docType: text('doc_type').notNull().default('agreement'),
+    title: text('title').notNull(),
+    subtitle: text('subtitle'),
+    sectionsJson: jsonb('sections_json').$type<DocumentSection[]>().notNull(),
+    disclaimer: text('disclaimer'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('project_documents_project_idx').on(
+      table.projectId,
+      table.createdAt,
+    ),
+    check(
+      'project_documents_type_check',
+      sql`${table.docType} in ('agreement', 'proposal', 'scope_summary')`,
+    ),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type BriefVersion = typeof briefVersions.$inferSelect;
@@ -421,3 +461,4 @@ export type Task = typeof tasks.$inferSelect;
 export type WorkerJob = typeof workerJobs.$inferSelect;
 export type ProjectMessage = typeof projectMessages.$inferSelect;
 export type ActivityEvent = typeof activityEvents.$inferSelect;
+export type ProjectDocument = typeof projectDocuments.$inferSelect;

@@ -197,7 +197,7 @@ export function NewProjectModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 px-4 pt-24 pb-8 backdrop-blur-md sm:pt-28"
+      className="animate-backdrop-in fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/50 px-4 pt-24 pb-8 backdrop-blur-md sm:pt-28"
       role="dialog"
       aria-modal="true"
       aria-labelledby="new-project-modal-title"
@@ -205,7 +205,7 @@ export function NewProjectModal({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="bento-card relative w-full max-w-2xl rounded-[28px] bg-white p-6 text-[var(--text-main)] shadow-2xl sm:p-8 dark:bg-[#131520]">
+      <div className="animate-modal-in bento-card relative w-full max-w-2xl rounded-[28px] bg-white p-6 text-[var(--text-main)] shadow-2xl sm:p-8 dark:bg-[#131520]">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             <h2

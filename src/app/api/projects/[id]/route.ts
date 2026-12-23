@@ -8,6 +8,7 @@ import {
   briefVersions,
   clarificationLinks,
   clarificationQuestions,
+  projectDocuments,
   projectMessages,
   projects,
   tasks,
@@ -84,44 +85,56 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
 
   if (!project) return null;
 
-  const [items, versions, links, projectTasks, messages, allWorkspaceProjects] =
-    await Promise.all([
-      db
-        .select()
-        .from(briefItems)
-        .where(eq(briefItems.projectId, projectId))
-        .orderBy(asc(briefItems.sortOrder), asc(briefItems.createdAt)),
-      db
-        .select()
-        .from(briefVersions)
-        .where(eq(briefVersions.projectId, projectId))
-        .orderBy(desc(briefVersions.versionNumber)),
-      db
-        .select()
-        .from(clarificationLinks)
-        .where(eq(clarificationLinks.projectId, projectId))
-        .orderBy(desc(clarificationLinks.roundNumber)),
-      db
-        .select()
-        .from(tasks)
-        .where(eq(tasks.projectId, projectId))
-        .orderBy(asc(tasks.position), asc(tasks.createdAt)),
-      db
-        .select()
-        .from(projectMessages)
-        .where(eq(projectMessages.projectId, projectId))
-        .orderBy(asc(projectMessages.createdAt)),
-      db
-        .select({
-          id: projects.id,
-          isCommitted: projects.isCommitted,
-          triageStatus: projects.triageStatus,
-          estimatedHoursMin: projects.estimatedHoursMin,
-          estimatedHoursMax: projects.estimatedHoursMax,
-        })
-        .from(projects)
-        .where(eq(projects.workspaceId, workspaceId)),
-    ]);
+  const [
+    items,
+    versions,
+    links,
+    projectTasks,
+    messages,
+    documents,
+    allWorkspaceProjects,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(briefItems)
+      .where(eq(briefItems.projectId, projectId))
+      .orderBy(asc(briefItems.sortOrder), asc(briefItems.createdAt)),
+    db
+      .select()
+      .from(briefVersions)
+      .where(eq(briefVersions.projectId, projectId))
+      .orderBy(desc(briefVersions.versionNumber)),
+    db
+      .select()
+      .from(clarificationLinks)
+      .where(eq(clarificationLinks.projectId, projectId))
+      .orderBy(desc(clarificationLinks.roundNumber)),
+    db
+      .select()
+      .from(tasks)
+      .where(eq(tasks.projectId, projectId))
+      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+    db
+      .select()
+      .from(projectMessages)
+      .where(eq(projectMessages.projectId, projectId))
+      .orderBy(asc(projectMessages.createdAt)),
+    db
+      .select()
+      .from(projectDocuments)
+      .where(eq(projectDocuments.projectId, projectId))
+      .orderBy(desc(projectDocuments.createdAt)),
+    db
+      .select({
+        id: projects.id,
+        isCommitted: projects.isCommitted,
+        triageStatus: projects.triageStatus,
+        estimatedHoursMin: projects.estimatedHoursMin,
+        estimatedHoursMax: projects.estimatedHoursMax,
+      })
+      .from(projects)
+      .where(eq(projects.workspaceId, workspaceId)),
+  ]);
 
   const linkIds = links.map((l) => l.id);
   const questions = linkIds.length
@@ -155,6 +168,7 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
     })),
     tasks: projectTasks,
     messages,
+    documents,
     committedHoursElsewhere,
   };
 }

@@ -20,6 +20,7 @@ import { ProjectBriefTab } from '@/components/project/ProjectBriefTab';
 import { ProjectChatTab } from '@/components/project/ProjectChatTab';
 import { ProjectQuestionsTab } from '@/components/project/ProjectQuestionsTab';
 import type {
+  RoomDocument,
   RoomItem,
   RoomLink,
   RoomMessage,
@@ -37,6 +38,7 @@ interface ProjectRoomProps {
   initialVersions: RoomVersion[];
   initialTasks: RoomTask[];
   initialMessages: RoomMessage[];
+  initialDocuments: RoomDocument[];
   weeklyCapacityHours: number;
   committedHoursElsewhere: number;
 }
@@ -78,6 +80,7 @@ export function ProjectRoom({
   initialVersions,
   initialTasks,
   initialMessages,
+  initialDocuments,
   weeklyCapacityHours,
   committedHoursElsewhere,
 }: ProjectRoomProps) {
@@ -90,6 +93,7 @@ export function ProjectRoom({
   const [versions, setVersions] = useState(initialVersions);
   const [tasksList, setTasksList] = useState(initialTasks);
   const [messages, setMessages] = useState(initialMessages);
+  const [documentsList, setDocumentsList] = useState(initialDocuments);
 
   const [sendingChat, setSendingChat] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -136,6 +140,7 @@ export function ProjectRoom({
     versions: RoomVersion[];
     tasks: RoomTask[];
     messages?: RoomMessage[];
+    documents?: RoomDocument[];
   }) {
     setProject(data.project);
     setItems(data.items);
@@ -144,6 +149,9 @@ export function ProjectRoom({
     setTasksList(data.tasks);
     if (data.messages) {
       setMessages(data.messages);
+    }
+    if (data.documents) {
+      setDocumentsList(data.documents);
     }
   }
 
@@ -204,6 +212,7 @@ export function ProjectRoom({
       const data = (await res.json()) as {
         userMessage: RoomMessage;
         assistantMessage: RoomMessage;
+        createdDocument?: RoomDocument | null;
         latestLink: RoomLink | null;
       };
 
@@ -212,6 +221,10 @@ export function ProjectRoom({
         data.userMessage,
         data.assistantMessage,
       ]);
+
+      if (data.createdDocument) {
+        setDocumentsList((prev) => [data.createdDocument!, ...prev]);
+      }
 
       if (data.latestLink) {
         setLinks((prev) => {
@@ -446,8 +459,9 @@ export function ProjectRoom({
         </div>
       </section>
 
-      {/* Active Tab Content */}
-      {activeTab === 'chat' && (
+      {/* Active Tab Content with Smooth Entrance */}
+      <div key={activeTab} className="animate-tab-enter">
+        {activeTab === 'chat' && (
         <ProjectChatTab
           project={project}
           messages={messages}
@@ -509,6 +523,7 @@ export function ProjectRoom({
           items={items}
           versions={versions}
           tasks={tasksList}
+          documents={documentsList}
           weeklyCapacityHours={weeklyCapacityHours}
           committedHoursElsewhere={committedHoursElsewhere}
           busyAction={busyAction}
@@ -517,6 +532,13 @@ export function ProjectRoom({
               { itemEdit: { itemId, value, status, lock: true } },
               `item-${itemId}`,
               'Requirement saved & locked.',
+            )
+          }
+          onSaveEstimatedEffort={(estimatedHoursMin, estimatedHoursMax) =>
+            patchProject(
+              { estimatedHoursMin, estimatedHoursMax },
+              'effort',
+              'Estimated effort updated.',
             )
           }
           onToggleTask={handleToggleTask}
@@ -544,12 +566,13 @@ export function ProjectRoom({
           }
         />
       )}
+      </div>
 
       {deleteModalOpen &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/55 px-4 pt-24 pb-8 backdrop-blur-md sm:pt-28"
+            className="animate-backdrop-in fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/55 px-4 pt-24 pb-8 backdrop-blur-md sm:pt-28"
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-dialog-title"
@@ -560,7 +583,7 @@ export function ProjectRoom({
               }
             }}
           >
-            <div className="bento-card relative w-full max-w-md rounded-[28px] bg-white p-6 text-[#111827] shadow-2xl sm:p-7 dark:bg-[#131520] dark:text-[#f5f6fa]">
+            <div className="animate-modal-in bento-card relative w-full max-w-md rounded-[28px] bg-white p-6 text-[#111827] shadow-2xl sm:p-7 dark:bg-[#131520] dark:text-[#f5f6fa]">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <h2

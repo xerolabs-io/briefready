@@ -6,6 +6,7 @@ import {
   briefItems,
   clarificationLinks,
   clarificationQuestions,
+  projectDocuments,
   projectMessages,
   projects,
 } from '@/db/schema';
@@ -21,7 +22,6 @@ const chatInputSchema = z.object({
     .trim()
     .min(1, 'Enter a message for the assistant.')
     .max(2000, 'Message is too long (max 2000 characters).'),
-  messageKind: z.enum(['chat', 'clarify_doubt']).optional(),
 });
 
 export async function POST(
@@ -94,6 +94,8 @@ export async function POST(
     summary: project.summary,
     deadlineText: project.deadlineText,
     budgetText: project.budgetText,
+    estimatedHoursMin: project.estimatedHoursMin,
+    estimatedHoursMax: project.estimatedHoursMax,
     items: items.map((i) => ({
       label: i.label,
       value: i.value,
@@ -143,7 +145,11 @@ export async function POST(
 
     if (wantsDraftUpdate) {
       let targetLink = latestLink;
-      if (!targetLink || targetLink.status === 'submitted' || targetLink.status === 'expired') {
+      if (
+        !targetLink ||
+        targetLink.status === 'submitted' ||
+        targetLink.status === 'expired'
+      ) {
         const nextRound = (latestLink?.roundNumber ?? 0) + 1;
         const [createdLink] = await tx
           .insert(clarificationLinks)
@@ -169,7 +175,10 @@ export async function POST(
 
       updatedLinkId = targetLink.id;
 
-      if (copilotResult.questionDrafts && copilotResult.questionDrafts.length > 0) {
+      if (
+        copilotResult.questionDrafts &&
+        copilotResult.questionDrafts.length > 0
+      ) {
         await tx
           .delete(clarificationQuestions)
           .where(eq(clarificationQuestions.linkId, targetLink.id));
@@ -188,6 +197,33 @@ export async function POST(
       }
     }
 
+    let createdDocument: typeof projectDocuments.$inferSelect | null = null;
+    let storedArtifact = copilotResult.artifact;
+
+    if (storedArtifact && storedArtifact.type === 'document_pdf') {
+      const [insertedDoc] = await tx
+        .insert(projectDocuments)
+        .values({
+          id: newId(),
+          workspaceId: workspaceCtx.workspace.id,
+          projectId: id,
+          docType: storedArtifact.docType,
+          title: storedArtifact.title,
+          subtitle: storedArtifact.subtitle ?? null,
+          sectionsJson: storedArtifact.sections,
+          disclaimer: storedArtifact.disclaimer ?? null,
+          createdAt: replyTime,
+          updatedAt: replyTime,
+        })
+        .returning();
+
+      createdDocument = insertedDoc;
+      storedArtifact = {
+        ...storedArtifact,
+        docId: insertedDoc.id,
+      };
+    }
+
     const [assistantMsg] = await tx
       .insert(projectMessages)
       .values({
@@ -200,6 +236,7 @@ export async function POST(
           providerUsed: copilotResult.providerUsed,
           questionsUpdated,
           updatedLinkId,
+          artifact: storedArtifact,
         },
         createdAt: replyTime,
       })
@@ -224,6 +261,7 @@ export async function POST(
       userMessage: userMsg,
       assistantMessage: assistantMsg,
       questionsUpdated,
+      createdDocument,
       latestLink: refreshedLink
         ? { ...refreshedLink, questions: refreshedQuestions }
         : null,

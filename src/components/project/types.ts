@@ -1,4 +1,4 @@
-import type { BriefDiff, BriefSnapshot } from '@/db/schema';
+import type { BriefDiff, BriefSnapshot, DocumentSection } from '@/db/schema';
 
 export interface RoomItem {
   id: string;
@@ -49,6 +49,48 @@ export interface RoomTask {
   status: string;
   estimatedHours: number;
 }
+
+export interface RoomDocument {
+  id: string;
+  docType: 'agreement' | 'proposal' | 'scope_summary';
+  title: string;
+  subtitle: string | null;
+  sectionsJson: DocumentSection[];
+  disclaimer: string | null;
+  createdAt: string;
+}
+
+export type CopilotArtifact =
+  | {
+      type: 'client_message';
+      title: string;
+      channel: 'email' | 'whatsapp' | 'chat';
+      tone: string;
+      subject?: string | null;
+      body: string;
+    }
+  | {
+      type: 'document_pdf';
+      docId?: string;
+      docType: 'agreement' | 'proposal' | 'scope_summary';
+      title: string;
+      subtitle?: string | null;
+      sections: DocumentSection[];
+      disclaimer?: string | null;
+    }
+  | {
+      type: 'scope_breakdown';
+      title: string;
+      summary: string;
+      totalHoursRange: string;
+      suggestedBudgetRange?: string | null;
+      phases: Array<{
+        phase: string;
+        hours: string;
+        deliverables: string[];
+      }>;
+      warnings?: string[];
+    };
 
 export interface RoomMessage {
   id: string;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CopilotArtifact } from '@/components/project/types';
 
 const questionItemInputSchema = z.union([
   z.string().trim().min(3).max(400),
@@ -8,10 +9,66 @@ const questionItemInputSchema = z.union([
   }),
 ]);
 
+const clientMessageArtifactSchema = z.object({
+  type: z.literal('client_message'),
+  title: z.string().trim().min(2).max(120),
+  channel: z.enum(['email', 'whatsapp', 'chat']).optional().default('email'),
+  tone: z.string().trim().max(60).optional().default('Professional'),
+  subject: z.string().trim().max(160).nullable().optional(),
+  body: z.string().trim().min(10).max(4000),
+});
+
+const documentPdfArtifactSchema = z.object({
+  type: z.literal('document_pdf'),
+  docType: z
+    .enum(['agreement', 'proposal', 'scope_summary'])
+    .optional()
+    .default('agreement'),
+  title: z.string().trim().min(3).max(140),
+  subtitle: z.string().trim().max(220).nullable().optional(),
+  sections: z
+    .array(
+      z.object({
+        heading: z.string().trim().min(2).max(140),
+        body: z.string().trim().min(4).max(2500),
+        bullets: z.array(z.string().trim().min(2).max(300)).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(12),
+  disclaimer: z.string().trim().max(300).nullable().optional(),
+});
+
+const scopeBreakdownArtifactSchema = z.object({
+  type: z.literal('scope_breakdown'),
+  title: z.string().trim().min(3).max(140),
+  summary: z.string().trim().min(4).max(600),
+  totalHoursRange: z.string().trim().min(1).max(60),
+  suggestedBudgetRange: z.string().trim().max(80).nullable().optional(),
+  phases: z
+    .array(
+      z.object({
+        phase: z.string().trim().min(2).max(120),
+        hours: z.string().trim().min(1).max(40),
+        deliverables: z.array(z.string().trim().min(2).max(240)).min(1),
+      }),
+    )
+    .min(1)
+    .max(8),
+  warnings: z.array(z.string().trim().min(2).max(240)).nullable().optional(),
+});
+
+const copilotArtifactInputSchema = z.discriminatedUnion('type', [
+  clientMessageArtifactSchema,
+  documentPdfArtifactSchema,
+  scopeBreakdownArtifactSchema,
+]);
+
 const rawCopilotResponseSchema = z.object({
-  reply: z.string().trim().min(1).max(6000),
+  reply: z.string().trim().min(1).max(8000),
   updatedIntroMessage: z.string().nullable().optional(),
   questionDrafts: z.array(questionItemInputSchema).nullable().optional(),
+  artifact: copilotArtifactInputSchema.nullable().optional(),
 });
 
 export interface CopilotQuestionDraft {
@@ -26,6 +83,8 @@ export interface CopilotContext {
   summary: string | null;
   deadlineText: string;
   budgetText: string;
+  estimatedHoursMin: number | null;
+  estimatedHoursMax: number | null;
   items: Array<{
     label: string;
     value: string;
@@ -51,7 +110,52 @@ export interface CopilotResult {
   reply: string;
   updatedIntroMessage: string | null;
   questionDrafts: CopilotQuestionDraft[] | null;
+  artifact: CopilotArtifact | null;
   providerUsed: 'gemini' | 'openrouter' | 'fallback';
+}
+
+function normalizeArtifact(
+  raw: z.infer<typeof copilotArtifactInputSchema> | null | undefined,
+): CopilotArtifact | null {
+  if (!raw) return null;
+
+  if (raw.type === 'client_message') {
+    return {
+      type: 'client_message',
+      title: raw.title,
+      channel: raw.channel,
+      tone: raw.tone,
+      subject: raw.subject?.trim() || null,
+      body: raw.body,
+    };
+  }
+
+  if (raw.type === 'document_pdf') {
+    return {
+      type: 'document_pdf',
+      docType: raw.docType,
+      title: raw.title,
+      subtitle: raw.subtitle?.trim() || null,
+      sections: raw.sections.map((s) => ({
+        heading: s.heading,
+        body: s.body,
+        bullets: s.bullets ?? undefined,
+      })),
+      disclaimer:
+        raw.disclaimer?.trim() ||
+        'Draft prepared with BriefReady — review all scope, payment, and legal terms before signing.',
+    };
+  }
+
+  return {
+    type: 'scope_breakdown',
+    title: raw.title,
+    summary: raw.summary,
+    totalHoursRange: raw.totalHoursRange,
+    suggestedBudgetRange: raw.suggestedBudgetRange?.trim() || null,
+    phases: raw.phases,
+    warnings: raw.warnings ?? undefined,
+  };
 }
 
 function normalizeCopilotPayload(
@@ -78,10 +182,13 @@ function normalizeCopilotPayload(
     reply: parsed.reply,
     updatedIntroMessage,
     questionDrafts: normalizedDrafts.length > 0 ? normalizedDrafts : null,
+    artifact: normalizeArtifact(parsed.artifact),
   };
 }
 
-function parseModelText(rawText: string): Omit<CopilotResult, 'providerUsed'> | null {
+function parseModelText(
+  rawText: string,
+): Omit<CopilotResult, 'providerUsed'> | null {
   const cleaned = rawText
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
@@ -97,8 +204,25 @@ function parseModelText(rawText: string): Omit<CopilotResult, 'providerUsed'> | 
       if (parsed.success) {
         return normalizeCopilotPayload(parsed.data);
       }
+      // If artifact schema alone failed validation, preserve reply + questions safely
+      if (json && typeof json === 'object' && typeof json.reply === 'string') {
+        const relaxed = rawCopilotResponseSchema.safeParse({
+          reply: json.reply,
+          updatedIntroMessage:
+            typeof json.updatedIntroMessage === 'string'
+              ? json.updatedIntroMessage
+              : null,
+          questionDrafts: Array.isArray(json.questionDrafts)
+            ? json.questionDrafts
+            : null,
+          artifact: null,
+        });
+        if (relaxed.success) {
+          return normalizeCopilotPayload(relaxed.data);
+        }
+      }
     } catch {
-      // Ignore parse failure and try brace extraction or plain-text fallback
+      // Ignore parse failure
     }
     return null;
   };
@@ -113,12 +237,12 @@ function parseModelText(rawText: string): Omit<CopilotResult, 'providerUsed'> | 
     if (sliced) return sliced;
   }
 
-  // If the model answered directly in clean prose without JSON wrappers, preserve its real answer
   if (!cleaned.startsWith('{') && cleaned.length >= 4) {
     return {
-      reply: cleaned.slice(0, 6000),
+      reply: cleaned.slice(0, 8000),
       updatedIntroMessage: null,
       questionDrafts: null,
+      artifact: null,
     };
   }
 
@@ -126,26 +250,64 @@ function parseModelText(rawText: string): Omit<CopilotResult, 'providerUsed'> | 
 }
 
 function buildSystemPrompt(): string {
-  return `You are BriefReady's private AI advisor helping a FREELANCER analyze and manage a client project.
+  return `You are BriefReady's AI Copilot advising a FREELANCER privately inside their client project workspace.
 
-AUDIENCE & VOICE (CRITICAL):
-- You are ALWAYS speaking privately TO THE FREELANCER ("you"), NEVER speaking to the client.
-- Refer to the client in the third person (e.g., "the client" or their name).
+AUDIENCE & FORMATTING:
+- Always speak directly TO the freelancer ("you"), referring to the client by name or "the client".
+- Format "reply" using crisp, readable Markdown (**bold** highlights, clean headings ###, '-' bullet lists) so advice scans effortlessly.
 
-TWO MODES OF HELP:
-1. EXPLAINING DOUBTS, EXTRA CONTEXT, OR CLIENT REQUIREMENTS:
-   - If the freelancer shares extra client context (e.g., "they also want an admin page to edit listings/flags/content") or asks what a client phrase means (e.g., "what is Stripe Connect payouts?", "is this budget realistic?"):
-   - Explain clearly in practical engineering & freelance scope terms what this means, whether it expands scope/effort beyond what was originally mentioned, what edge cases or permissions are involved, and whether they should add a clarifying question for the client.
-   - Keep "questionDrafts": null and "updatedIntroMessage": null UNLESS the freelancer explicitly asked you to modify, add, remove, or rewrite the client questions or greeting!
-2. REFINING CLARIFICATION QUESTIONS:
-   - ONLY when the freelancer asks to update, add, remove, shorten, reword, or soften the client clarification questions or greeting message:
-   - Return the full updated list in "questionDrafts" as objects [{"questionText": "...", "whyItMatters": "..."}] (max 10 items) and summarize what you changed in "reply".
+CAPABILITIES & INTERACTIVE ARTIFACTS:
+You can include ONE rich interactive "artifact" block alongside your Markdown reply whenever the freelancer asks for a deliverable:
 
-STRICT OUTPUT FORMAT (valid JSON only):
+1. "client_message" — When asked to write/draft a formal email, WhatsApp pushback, boundary-setting note, follow-up, or quote update for the client:
+   {
+     "type": "client_message",
+     "title": "Short card title (e.g. Budget & MVP Scope Pushback)",
+     "channel": "email" | "whatsapp" | "chat",
+     "tone": "Formal" | "Friendly" | "Firm",
+     "subject": "Email subject or null",
+     "body": "Complete ready-to-send client message grounded in real project facts"
+   }
+
+2. "document_pdf" — When asked to create an Agreement, Contract, Statement of Work (SOW), Kickoff Proposal, or Scope PDF:
+   {
+     "type": "document_pdf",
+     "docType": "agreement" | "proposal" | "scope_summary",
+     "title": "Clear Document Title (e.g. Freelance Scope & Service Agreement)",
+     "subtitle": "Prepared for [Client Name] · [Project Title]",
+     "sections": [
+       { "heading": "Scope & Deliverables", "body": "...", "bullets": ["...", "..."] },
+       { "heading": "Timeline & Milestones", "body": "...", "bullets": ["..."] },
+       { "heading": "Compensation & Payment Terms", "body": "...", "bullets": ["..."] },
+       { "heading": "Revisions, Assets & Ownership", "body": "...", "bullets": ["..."] }
+     ],
+     "disclaimer": "Draft prepared with BriefReady — please review all deliverables, payment terms, and legal clauses before signing."
+   }
+   Note: Never invent agreed numbers if unresolved—explicitly insert clean placeholders like "[Agreed Deposit %]" or "[Target Launch Date]"!
+
+3. "scope_breakdown" — When asked to break down phases, implementation steps, effort hours, or budget tiers:
+   {
+     "type": "scope_breakdown",
+     "title": "Phase-by-Phase Implementation Plan",
+     "summary": "2-sentence overview",
+     "totalHoursRange": "e.g. 28–40 hrs",
+     "suggestedBudgetRange": "Optional or null",
+     "phases": [
+       { "phase": "Phase 1: Core MVP", "hours": "12–16h", "deliverables": ["...", "..."] }
+     ],
+     "warnings": ["Optional risk note"]
+   }
+
+4. REFINING QUESTIONS ("questionDrafts" / "updatedIntroMessage"):
+   - ONLY populate "questionDrafts" (array of {"questionText": "...", "whyItMatters": "..."}) and/or "updatedIntroMessage" when the freelancer explicitly asks to modify, add, remove, or reword client clarification questions.
+   - Otherwise keep both null.
+
+Return ONLY valid JSON:
 {
-  "reply": "Clear, direct advice to the freelancer (plain text with line breaks or '-' bullets; never leak JSON)",
+  "reply": "Markdown advice for the freelancer",
   "updatedIntroMessage": null,
-  "questionDrafts": null
+  "questionDrafts": null,
+  "artifact": null
 }`;
 }
 
@@ -173,8 +335,9 @@ function buildContextPrompt(ctx: CopilotContext): string {
 
   return `PROJECT: ${ctx.title}
 CLIENT: ${ctx.clientName}
-DEADLINE: ${ctx.deadlineText}
+TIMELINE: ${ctx.deadlineText}
 BUDGET: ${ctx.budgetText}
+ESTIMATED HOURS: ${ctx.estimatedHoursMin ?? '?'}–${ctx.estimatedHoursMax ?? '?'}h
 SUMMARY: ${ctx.summary ?? 'N/A'}
 
 ORIGINAL CLIENT MESSAGE:
@@ -185,14 +348,14 @@ ${ctx.rawMessage}
 CURRENT BRIEF ITEMS:
 ${itemsBlock || 'None'}
 
-CURRENT CLIENT QUESTIONS (status: ${ctx.linkStatus}):
+CLARIFICATION QUESTIONS (status: ${ctx.linkStatus}):
 Greeting: ${ctx.introMessage || 'N/A'}
 ${questionsBlock}
 
-RECENT CHAT HISTORY:
+RECENT CONVERSATION:
 ${historyBlock || 'None'}
 
-FREELANCER'S NEW MESSAGE (respond directly to this):
+FREELANCER MESSAGE:
 ${ctx.userMessage}`;
 }
 
@@ -214,7 +377,7 @@ async function callGeminiCopilot(
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(22_000),
+        signal: AbortSignal.timeout(25_000),
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
           contents: [{ role: 'user', parts: [{ text: buildContextPrompt(ctx) }] }],
@@ -236,7 +399,7 @@ async function callGeminiCopilot(
       const parsed = parseModelText(text);
       if (parsed) return parsed;
     } catch {
-      // Try next Gemini model
+      // Try next model
     }
   }
 
@@ -289,34 +452,67 @@ function buildFallbackCopilotReply(ctx: CopilotContext): CopilotResult {
   const lower = ctx.userMessage.toLowerCase();
 
   if (
-    lower.includes('shorter') ||
-    lower.includes('concise') ||
-    lower.includes('friendlier') ||
-    lower.includes('casual')
+    lower.includes('agreement') ||
+    lower.includes('contract') ||
+    lower.includes('pdf') ||
+    lower.includes('sow')
   ) {
-    const simplified = ctx.questions.map((q) => ({
-      questionText: q.questionText
-        .replace(/^Could you please clarify\s+/i, '')
-        .replace(/so we stay realistic on.*$/i, '?')
-        .trim(),
-      whyItMatters: q.whyItMatters,
-    }));
+    const confirmedBullets = ctx.items
+      .filter((i) => i.status === 'confirmed')
+      .map((i) => `${i.label}: ${i.value}`);
 
     return {
-      reply:
-        simplified.length > 0
-          ? 'I tightened your draft questions so they read more naturally and feel lighter for the client to answer.'
-          : 'You have no draft questions yet—use "+ Add Question" on the right to create one.',
+      reply: `I prepared a structured **Project Scope & Agreement** draft for **${ctx.clientName}** grounded in your brief details. Open it to review placeholders or export directly as a PDF.`,
       updatedIntroMessage: null,
-      questionDrafts: simplified.length > 0 ? simplified : null,
+      questionDrafts: null,
+      artifact: {
+        type: 'document_pdf',
+        docType: 'agreement',
+        title: `${ctx.title} — Scope Agreement`,
+        subtitle: `Prepared for ${ctx.clientName}`,
+        sections: [
+          {
+            heading: 'Project Scope & Deliverables',
+            body:
+              ctx.summary ||
+              `Deliverables covered under this engagement for ${ctx.title}:`,
+            bullets: confirmedBullets.length
+              ? confirmedBullets
+              : ['Core project deliverables as confirmed in writing prior to kickoff.'],
+          },
+          {
+            heading: 'Timeline & Schedule',
+            body: `Target delivery timeline: ${ctx.deadlineText}. Work begins once initial scope details and deposit are confirmed.`,
+            bullets: [
+              `Estimated effort: ${ctx.estimatedHoursMin ?? 8}–${ctx.estimatedHoursMax ?? 16} hours`,
+              'Delays in client feedback or asset delivery extend target dates proportionally.',
+            ],
+          },
+          {
+            heading: 'Budget & Payment Terms',
+            body: `Approved budget reference: ${ctx.budgetText}.`,
+            bullets: [
+              '[50%] deposit prior to start, [50%] upon final staging approval.',
+              'Out-of-scope additions require written approval via separate estimate.',
+            ],
+          },
+          {
+            heading: 'Revisions & Ownership',
+            body: 'Includes up to 2 rounds of consolidated feedback per milestone. Full source code/assets transfer upon final settlement.',
+          },
+        ],
+        disclaimer:
+          'Draft prepared with BriefReady — review scope, payment terms, and local legal requirements before signing.',
+      },
       providerUsed: 'fallback',
     };
   }
 
   return {
-    reply: `I couldn't reach the AI model right now to analyze "${ctx.userMessage.slice(0, 100)}". Please try sending that again in a moment, or edit your draft questions directly on the right.`,
+    reply: `I couldn't reach the AI model right now to respond to your prompt. Please try again in a moment, or review your brief and draft questions directly.`,
     updatedIntroMessage: null,
     questionDrafts: null,
+    artifact: null,
     providerUsed: 'fallback',
   };
 }
@@ -326,18 +522,12 @@ export async function runProjectCopilot(
 ): Promise<CopilotResult> {
   const gemini = await callGeminiCopilot(ctx);
   if (gemini) {
-    return {
-      ...gemini,
-      providerUsed: 'gemini',
-    };
+    return { ...gemini, providerUsed: 'gemini' };
   }
 
   const openRouter = await callOpenRouterCopilot(ctx);
   if (openRouter) {
-    return {
-      ...openRouter,
-      providerUsed: 'openrouter',
-    };
+    return { ...openRouter, providerUsed: 'openrouter' };
   }
 
   return buildFallbackCopilotReply(ctx);

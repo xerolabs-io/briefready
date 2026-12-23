@@ -64,6 +64,78 @@ html.dark {
   }
 }
 
+@keyframes pageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalBackdropIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes drawerSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-page-enter {
+  animation: pageEnter 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-tab-enter {
+  animation: fadeIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: modalBackdropIn 0.22s ease-out both;
+}
+
+.animate-modal-in {
+  animation: modalPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-drawer-in {
+  animation: drawerSlideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-page-enter,
+  .animate-tab-enter,
+  .animate-backdrop-in,
+  .animate-modal-in,
+  .animate-drawer-in {
+    animation: none;
+  }
+}
+
 body {
   background-color: var(--bg-canvas);
   color: var(--text-main);
@@ -165,9 +237,11 @@ html.dark .dash-grid-bg {
   -webkit-mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
 }
 
-:where(a:any-link, button, input, textarea, select):focus-visible {
-  outline: 2px solid #6366f1;
-  outline-offset: 2px;
+@layer base {
+  :where(a:any-link, button, input, textarea, select):focus-visible {
+    outline: 2px solid #6366f1;
+    outline-offset: 2px;
+  }
 }
 
 .briefready-clerk-pricing {
@@ -300,11 +374,6 @@ html.dark .briefready-clerk-user .cl-userButtonOuterIdentifier {
   margin-top: 16px !important;
 }
 
-.subtle-scrollbar {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(113, 113, 122, 0.3) transparent;
-}
-
 .subtle-scrollbar::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -327,10 +396,6 @@ html.dark .briefready-clerk-user .cl-userButtonOuterIdentifier {
 
 .subtle-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(113, 113, 122, 0.45);
-}
-
-html.dark .subtle-scrollbar {
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
 }
 
 html.dark .subtle-scrollbar::-webkit-scrollbar-thumb {

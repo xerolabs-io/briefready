@@ -6,6 +6,7 @@ import {
   briefVersions,
   clarificationLinks,
   clarificationQuestions,
+  projectDocuments,
   projectMessages,
   projects,
   tasks,
@@ -718,10 +719,71 @@ export async function seedDemoWorkspaceProjects(
         role: 'assistant',
         messageKind: 'client_reply_summary',
         content:
-          'Marcus Chen replied to your clarification questions: delivery is confirmed for Jan 12 and staging store access with Figma specs is ready.',
+          '**Marcus Chen** replied to your clarification questions — delivery is locked for **Jan 12** and staging store access + Figma specs are ready.\n\nI prepared a **Scope & Service Agreement PDF** below so you can review terms and share or download it before starting work.',
+        metadataJson: {
+          artifact: {
+            type: 'document_pdf',
+            docType: 'agreement',
+            title: 'Checkout Speed & CWV Optimization — Scope Agreement',
+            subtitle: 'Prepared for Marcus Chen (Kuro Gear)',
+            sections: [
+              {
+                heading: 'Scope & Deliverables',
+                body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
+                bullets: [
+                  'Baseline Lighthouse & Web Vitals performance audit on staging',
+                  'Eliminate render-blocking scripts and optimize hero LCP assets',
+                  'Profile checkout extension bundle and deliver before/after report',
+                ],
+              },
+              {
+                heading: 'Timeline & Access',
+                body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
+              },
+              {
+                heading: 'Fee & Revisions',
+                body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
+              },
+            ],
+            disclaimer:
+              'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.',
+          },
+        },
         createdAt: minutesAgo(34),
       },
     ]);
+
+    await tx.insert(projectDocuments).values({
+      id: newId(),
+      workspaceId,
+      projectId: p3Id,
+      docType: 'agreement',
+      title: 'Checkout Speed & CWV Optimization — Scope Agreement',
+      subtitle: 'Prepared for Marcus Chen (Kuro Gear)',
+      sectionsJson: [
+        {
+          heading: 'Scope & Deliverables',
+          body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
+          bullets: [
+            'Baseline Lighthouse & Web Vitals performance audit on staging',
+            'Eliminate render-blocking scripts and optimize hero LCP assets',
+            'Profile checkout extension bundle and deliver before/after report',
+          ],
+        },
+        {
+          heading: 'Timeline & Access',
+          body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
+        },
+        {
+          heading: 'Fee & Revisions',
+          body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
+        },
+      ],
+      disclaimer:
+        'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.',
+      createdAt: minutesAgo(34),
+      updatedAt: minutesAgo(34),
+    });
 
     await tx.insert(activityEvents).values([
       {

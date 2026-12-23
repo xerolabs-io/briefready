@@ -6,28 +6,34 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Download,
   Edit3,
+  FileText,
   HelpCircle,
   History,
   Loader2,
   Lock,
   Quote,
   ShieldAlert,
+  Sparkles,
   Wallet,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
+  RoomDocument,
   RoomItem,
   RoomProject,
   RoomTask,
   RoomVersion,
 } from '@/components/project/types';
+import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
 
 interface ProjectBriefTabProps {
   project: RoomProject;
   items: RoomItem[];
   versions: RoomVersion[];
   tasks: RoomTask[];
+  documents: RoomDocument[];
   weeklyCapacityHours: number;
   committedHoursElsewhere: number;
   busyAction: string | null;
@@ -36,6 +42,7 @@ interface ProjectBriefTabProps {
     value: string,
     status: 'confirmed' | 'unclear' | 'missing',
   ) => Promise<void>;
+  onSaveEstimatedEffort: (minHours: number, maxHours: number) => Promise<void>;
   onToggleTask: (task: RoomTask) => Promise<void>;
   onAskAiDoubt: (questionPrompt: string) => void;
 }
@@ -138,10 +145,12 @@ export function ProjectBriefTab({
   items,
   versions,
   tasks,
+  documents,
   weeklyCapacityHours,
   committedHoursElsewhere,
   busyAction,
   onSaveItemEdit,
+  onSaveEstimatedEffort,
   onToggleTask,
   onAskAiDoubt,
 }: ProjectBriefTabProps) {
@@ -151,6 +160,9 @@ export function ProjectBriefTab({
   const [editStatus, setEditStatus] = useState<
     'confirmed' | 'unclear' | 'missing'
   >('confirmed');
+  const [editingEffort, setEditingEffort] = useState(false);
+  const [effortMinDraft, setEffortMinDraft] = useState('');
+  const [effortMaxDraft, setEffortMaxDraft] = useState('');
 
   const segments = useMemo(
     () => buildHighlightedSegments(project.rawMessage, items, activeItemId),
@@ -200,17 +212,109 @@ export function ProjectBriefTab({
         </div>
 
         <div className="bento-card rounded-[24px] p-5">
-          <div className="flex items-center gap-2 text-[12.5px] font-medium text-muted">
-            <Clock className="h-4 w-4 text-sky-500" aria-hidden="true" />
-            <span>Estimated Effort</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[12.5px] font-medium text-muted">
+              <Clock className="h-4 w-4 text-sky-500" aria-hidden="true" />
+              <span>Estimated Effort</span>
+            </div>
+            {!editingEffort && (
+              <button
+                type="button"
+                onClick={() => {
+                  const currentMin = project.estimatedHoursMin ?? 8;
+                  const currentMax =
+                    project.estimatedHoursMax ?? Math.max(currentMin, 16);
+                  setEffortMinDraft(String(currentMin));
+                  setEffortMaxDraft(String(currentMax));
+                  setEditingEffort(true);
+                }}
+                aria-label="Edit estimated effort"
+                className="inline-flex items-center gap-1 text-[12px] font-medium text-indigo-600 transition hover:underline dark:text-indigo-400 cursor-pointer"
+              >
+                <Edit3 className="h-3 w-3" aria-hidden="true" />
+                <span>Edit</span>
+              </button>
+            )}
           </div>
-          <p className="mt-2 text-[15px] font-semibold">
-            {project.estimatedHoursMin ?? '?'}&ndash;
-            {project.estimatedHoursMax ?? '?'} hrs
-          </p>
-          <p className="mt-0.5 text-[12px] text-muted">
-            Verify before locking quote
-          </p>
+
+          {editingEffort ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const parsedMin = Math.min(
+                  500,
+                  Math.max(1, Math.round(Number(effortMinDraft) || 1)),
+                );
+                const rawMax = Math.round(Number(effortMaxDraft) || parsedMin);
+                const parsedMax = Math.min(500, Math.max(parsedMin, rawMax));
+                await onSaveEstimatedEffort(parsedMin, parsedMax);
+                setEditingEffort(false);
+              }}
+              className="mt-2.5 space-y-2.5"
+            >
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  required
+                  aria-label="Minimum estimated hours"
+                  value={effortMinDraft}
+                  onChange={(e) => setEffortMinDraft(e.target.value)}
+                  className="w-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[13.5px] font-semibold"
+                />
+                <span className="text-[13px] text-muted">&ndash;</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  required
+                  aria-label="Maximum estimated hours"
+                  value={effortMaxDraft}
+                  onChange={(e) => setEffortMaxDraft(e.target.value)}
+                  className="w-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[13.5px] font-semibold"
+                />
+                <span className="text-[12.5px] font-medium text-muted">
+                  hrs
+                </span>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={busyAction === 'effort'}
+                  onClick={() => setEditingEffort(false)}
+                  className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[11.5px] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyAction === 'effort'}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#18181b] px-3.5 py-1 text-[11.5px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                >
+                  {busyAction === 'effort' && (
+                    <Loader2
+                      className="h-3 w-3 animate-spin"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Save</span>
+                </button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <p className="mt-2 text-[15px] font-semibold">
+                {project.estimatedHoursMin !== null &&
+                project.estimatedHoursMin === project.estimatedHoursMax
+                  ? `${project.estimatedHoursMin} hrs`
+                  : `${project.estimatedHoursMin ?? '?'}–${project.estimatedHoursMax ?? '?'} hrs`}
+              </p>
+              <p className="mt-0.5 text-[12px] text-muted">
+                Verify before locking quote
+              </p>
+            </>
+          )}
         </div>
 
         <div className="bento-card rounded-[24px] p-5">
@@ -618,6 +722,89 @@ export function ProjectBriefTab({
               </ul>
             </section>
           </div>
+
+          {/* Saved Agreements & PDF Documents */}
+          <section className="bento-card rounded-[24px] p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="inline-flex items-center gap-2 text-[16px] font-semibold tracking-tight">
+                  <FileText
+                    className="h-4 w-4 text-indigo-500"
+                    aria-hidden="true"
+                  />
+                  <span>Agreements &amp; Documents ({documents.length})</span>
+                </h2>
+                <p className="mt-0.5 text-[12.5px] text-muted">
+                  Scope agreements and kickoff proposals created with the AI
+                  assistant.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAiDoubt(
+                    'Draft a Client Agreement PDF before we start based on our current scope, timeline, and budget.',
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-1.5 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+              >
+                <Sparkles
+                  className="h-3.5 w-3.5 text-indigo-500"
+                  aria-hidden="true"
+                />
+                <span>Draft Agreement PDF</span>
+              </button>
+            </div>
+
+            {documents.length === 0 ? (
+              <p className="mt-4 text-[13px] text-muted">
+                No documents generated yet. Ask the AI assistant to prepare a
+                Scope Agreement or Client Proposal anytime.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2.5">
+                {documents.map((doc) => (
+                  <li
+                    key={doc.id}
+                    className="bg-subtle/70 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] p-4"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[14px] font-semibold">
+                        {doc.title}
+                      </p>
+                      <p className="mt-0.5 truncate text-[12px] text-muted">
+                        {doc.docType === 'agreement'
+                          ? 'Scope Agreement'
+                          : doc.docType === 'proposal'
+                            ? 'Client Proposal'
+                            : 'Scope Summary'}
+                        {doc.subtitle ? ` · ${doc.subtitle}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadProjectDocumentPdf({
+                          docType: doc.docType,
+                          title: doc.title,
+                          subtitle: doc.subtitle,
+                          projectTitle: project.title,
+                          clientName: project.clientName,
+                          sections: doc.sectionsJson,
+                          disclaimer: doc.disclaimer,
+                        })
+                      }
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Download PDF</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </div>
       </div>
     </div>

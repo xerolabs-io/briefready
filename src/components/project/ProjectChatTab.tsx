@@ -4,21 +4,40 @@ import {
   Check,
   CheckCircle2,
   ClipboardCopy,
+  Copy,
+  Download,
   Edit3,
+  FileText,
+  ListChecks,
   Loader2,
+  Maximize2,
+  Minimize2,
   Plus,
   Send,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react';
-import type { RoomLink, RoomMessage, RoomProject } from '@/components/project/types';
+import { createPortal } from 'react-dom';
+import { ArtifactCard } from '@/components/project/ArtifactCards';
+import { MarkdownMessage } from '@/components/project/MarkdownMessage';
+import type {
+  CopilotArtifact,
+  RoomLink,
+  RoomMessage,
+  RoomProject,
+} from '@/components/project/types';
+import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
 
 interface ProjectChatTabProps {
   project: RoomProject;
@@ -38,12 +57,74 @@ interface ProjectChatTabProps {
   onOpenQuestionsTab: () => void;
 }
 
-const QUICK_PROMPTS = [
-  'Explain any unclear or technical phrases in the client message',
-  'Make the questions shorter and friendlier in tone',
-  'What hidden scope or budget risks should I double-check?',
-  'Add a question about design assets, accounts, or hosting',
-];
+function getContextualSuggestions(
+  messages: RoomMessage[],
+  linkStatus: string | null,
+): string[] {
+  const lastAssistant = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant');
+  const lastArtifact = lastAssistant
+    ? extractArtifact(lastAssistant.metadataJson)
+    : null;
+
+  if (lastArtifact?.type === 'document_pdf') {
+    return [
+      'Write a short email to send this document to the client',
+      'Tighten the payment milestones and revision limits',
+      'Break these deliverables into phase-by-phase hours',
+    ];
+  }
+
+  if (lastArtifact?.type === 'client_message') {
+    return [
+      'Make this message shorter and warmer in tone',
+      'Turn this into a formal Client Agreement PDF',
+      'What risks should I watch before they reply?',
+    ];
+  }
+
+  if (lastArtifact?.type === 'scope_breakdown') {
+    return [
+      'Draft a Client Agreement PDF using these phases',
+      'Write an email proposing this phased timeline',
+      'Which technical details are still risky or unclear?',
+    ];
+  }
+
+  if (linkStatus === 'draft') {
+    return [
+      'Draft a Client Agreement PDF before we start',
+      'Write a formal email about timeline & budget',
+      'Make the clarification questions shorter and friendlier',
+      'Explain unclear technical terms in plain English',
+    ];
+  }
+
+  return [
+    'Draft a Client Agreement PDF before we start',
+    'Break this scope into phases and realistic hours',
+    'Write a formal status email for the client',
+    'Flag any hidden scope or delivery risks',
+  ];
+}
+
+function extractArtifact(
+  metadataJson: Record<string, unknown> | null,
+): CopilotArtifact | null {
+  if (!metadataJson || typeof metadataJson !== 'object') return null;
+  const raw = (metadataJson as { artifact?: unknown }).artifact;
+  if (!raw || typeof raw !== 'object') return null;
+  const typed = raw as { type?: string };
+  if (
+    typed.type === 'client_message' ||
+    typed.type === 'document_pdf' ||
+    typed.type === 'scope_breakdown'
+  ) {
+    return raw as CopilotArtifact;
+  }
+  return null;
+}
 
 export function ProjectChatTab({
   project,
@@ -63,7 +144,58 @@ export function ProjectChatTab({
   onOpenQuestionsTab,
 }: ProjectChatTabProps) {
   const [draftChat, setDraftChat] = useState('');
-  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const bottomAnchorRef = useRef<HTMLDivElement>(null);
+  const prevMsgCountRef = useRef(messages.length);
+
+  // On-demand Drawers so chat takes 100% of screen width
+  const [questionsDrawerOpen, setQuestionsDrawerOpen] = useState(false);
+  const [padWidth, setPadWidth] = useState(480);
+  const [isResizingPad, setIsResizingPad] = useState(false);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<
+    Extract<CopilotArtifact, { type: 'document_pdf' }> | null
+  >(null);
+  const [copiedDocText, setCopiedDocText] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
+
+  function startPadResize(e: ReactPointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    resizeCleanupRef.current?.();
+
+    const startX = e.clientX;
+    const startWidth = padWidth;
+    setIsResizingPad(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    function handleMove(moveEvent: PointerEvent) {
+      const next = Math.min(
+        720,
+        Math.max(360, startWidth + (startX - moveEvent.clientX)),
+      );
+      setPadWidth(next);
+    }
+
+    function cleanup() {
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      setIsResizingPad(false);
+      resizeCleanupRef.current = null;
+    }
+
+    resizeCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
+  }
 
   const [editingIntro, setEditingIntro] = useState(false);
   const [introText, setIntroText] = useState('');
@@ -82,12 +214,37 @@ export function ProjectChatTab({
   const isSubmittedOnly =
     !editableLink && links.some((l) => l.status === 'submitted');
 
+  const contextualSuggestions = useMemo(
+    () => getContextualSuggestions(messages, editableLink?.status ?? null),
+    [messages, editableLink?.status],
+  );
+
   useEffect(() => {
-    const el = chatScrollRef.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+    if (messages.length > prevMsgCountRef.current || sendingChat) {
+      bottomAnchorRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'end',
+      });
     }
+    prevMsgCountRef.current = messages.length;
   }, [messages.length, sendingChat]);
+
+  useEffect(() => {
+    if (!previewDoc) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewDoc(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [previewDoc]);
 
   async function handleSubmitChat(e?: FormEvent) {
     e?.preventDefault();
@@ -113,14 +270,36 @@ export function ProjectChatTab({
     setAddingQuestion(false);
   }
 
+  async function handleCopyDocumentText(
+    doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
+  ) {
+    const plainText = [
+      doc.title,
+      doc.subtitle ? `${doc.subtitle}\n` : '',
+      ...doc.sections.map((s, idx) => {
+        const bulletLines = s.bullets?.length
+          ? `\n${s.bullets.map((b) => `- ${b}`).join('\n')}`
+          : '';
+        return `${idx + 1}. ${s.heading}\n${s.body}${bulletLines}`;
+      }),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    await navigator.clipboard.writeText(plainText).catch(() => undefined);
+    setCopiedDocText(true);
+    window.setTimeout(() => setCopiedDocText(false), 2000);
+  }
+
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12 sm:gap-5">
-      {/* LEFT: Interactive AI Assistant Chat */}
+    <>
+      {/* Full-Width Natural-Scroll Claude/Gemini Workspace */}
       <section
         aria-label="AI Project Assistant"
-        className="bento-card flex h-[600px] flex-col rounded-[28px] p-5 sm:p-7 lg:sticky lg:top-24 lg:col-span-7 lg:h-[calc(100vh-8rem)] lg:min-h-[580px] lg:max-h-[780px]"
+        className="bento-card flex min-h-[calc(100vh-11rem)] flex-col justify-between rounded-[28px]"
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-4">
+        {/* Top Bar with Context-Aware Questions / Invite Action */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4 sm:px-7 sm:py-5">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-500">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
@@ -130,450 +309,42 @@ export function ProjectChatTab({
                 AI Project Assistant
               </h2>
               <p className="text-[13px] text-muted">
-                Ask about unclear client terms, assess risk, or reshape
-                questions before sending.
+                Ask doubts, generate Client Agreement PDFs, write formal emails,
+                or refine clarification questions.
               </p>
             </div>
           </div>
-        </div>
 
-        {/* Conversation Thread */}
-        <div
-          ref={chatScrollRef}
-          className="subtle-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto py-4 pr-2"
-        >
-          {messages.map((msg) => {
-            const isUser = msg.role === 'freelancer';
-            const isIntake = msg.messageKind === 'intake_note';
-            const updatedQuestions = Boolean(
-              msg.metadataJson &&
-                (msg.metadataJson as { questionsUpdated?: boolean })
-                  .questionsUpdated,
-            );
-
-            if (isIntake) {
-              return (
-                <div
-                  key={msg.id}
-                  className="bg-subtle/70 rounded-[20px] border border-[var(--border-subtle)] p-4"
-                >
-                  <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">
-                    Client Message ({project.clientName})
-                  </p>
-                  <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--text-main)] whitespace-pre-wrap">
-                    {msg.content}
-                  </p>
-                </div>
-              );
-            }
-
-            if (isUser) {
-              return (
-                <div key={msg.id} className="flex justify-end">
-                  <div className="max-w-[85%] rounded-[20px] rounded-tr-sm bg-[#18181b] px-4 py-3 text-[14px] leading-relaxed text-white dark:bg-white dark:text-[#0b0b0f]">
-                    <p className="whitespace-pre-wrap">{msg.content}</p>
-                  </div>
-                </div>
-              );
-            }
-
-            return (
-              <div key={msg.id} className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-500">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <div className="bg-subtle/60 max-w-[88%] rounded-[20px] rounded-tl-sm border border-[var(--border-subtle)] px-4 py-3.5">
-                  <p className="text-[14.5px] leading-relaxed whitespace-pre-line">
-                    {msg.content}
-                  </p>
-                  {updatedQuestions && (
-                    <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11.5px] font-medium text-emerald-600 dark:text-emerald-300">
-                      <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                      Updated questions panel
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          {sendingChat && (
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-500">
-                <Loader2
-                  className="h-3.5 w-3.5 animate-spin"
-                  aria-hidden="true"
-                />
-              </span>
-              <div className="bg-subtle/60 rounded-[20px] rounded-tl-sm border border-[var(--border-subtle)] px-4 py-3 text-[13.5px] text-muted">
-                Thinking&hellip;
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Prompt Suggestions + Input Bar */}
-        <div className="shrink-0 space-y-3 border-t border-[var(--border-subtle)] pt-4">
-          <div className="flex flex-wrap gap-1.5">
-            {QUICK_PROMPTS.map((prompt) => (
+          <div className="flex flex-wrap items-center gap-2">
+            {editableLink?.status === 'draft' && (
               <button
-                key={prompt}
                 type="button"
-                disabled={sendingChat}
-                onClick={() => void onSendMessage(prompt)}
-                className="bg-subtle rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[12px] font-medium text-muted transition hover:border-indigo-500/40 hover:text-[var(--text-main)] disabled:opacity-50 cursor-pointer"
+                onClick={() => setQuestionsDrawerOpen((prev) => !prev)}
+                className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
               >
-                {prompt}
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                <span>
+                  {questionsDrawerOpen
+                    ? 'Hide Draft Questions'
+                    : `Draft Questions (${editableLink.questions.length}) · Review & Approve`}
+                </span>
               </button>
-            ))}
-          </div>
-
-          <form onSubmit={handleSubmitChat} className="flex items-end gap-2.5">
-            <textarea
-              rows={2}
-              value={draftChat}
-              onChange={(e) => setDraftChat(e.target.value)}
-              onKeyDown={handleKeyDown}
-              disabled={sendingChat}
-              placeholder="Ask for clarification or tell the assistant to refine, add, or reword a question…"
-              className="bg-subtle flex-1 resize-none rounded-2xl border border-[var(--border-subtle)] px-4 py-3 text-[14px] leading-snug focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-            />
-            <button
-              type="submit"
-              disabled={sendingChat || !draftChat.trim()}
-              aria-label="Send message"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-white transition hover:opacity-90 disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-            >
-              {sendingChat ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Send className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-          </form>
-        </div>
-      </section>
-
-      {/* RIGHT: Interactive Questions Draft & Link Approval */}
-      <aside
-        aria-label="Clarification Questions Draft"
-        className="bento-card flex flex-col justify-between rounded-[28px] p-5 sm:p-7 lg:col-span-5"
-      >
-        <div>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="text-[18px] font-semibold tracking-tight">
-                {editableLink?.status === 'active'
-                  ? 'Approved Questions'
-                  : 'Clarification Questions'}
-              </h2>
-              <p className="mt-0.5 text-[13px] text-muted">
-                {editableLink?.status === 'active'
-                  ? `Round ${editableLink.roundNumber} · Ready to share with ${project.clientName}`
-                  : editableLink
-                    ? `Round ${editableLink.roundNumber} · Review before activating link`
-                    : 'Prepare follow-up questions for the client'}
-              </p>
-            </div>
-
-            {editableLink && (
-              <span
-                className={`rounded-full px-3 py-1 text-[12px] font-medium ${
-                  editableLink.status === 'active'
-                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                {editableLink.status === 'active' ? 'Link active' : 'Draft'}
-              </span>
             )}
-          </div>
 
-          {isSubmittedOnly ? (
-            <div className="bg-subtle/60 mt-5 rounded-[22px] border border-[var(--border-subtle)] p-5">
-              <p className="text-[14.5px] font-medium">
-                Previous clarification round completed
-              </p>
-              <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                The client already answered your questions. You can inspect their
-                answers or start a follow-up round.
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={onOpenQuestionsTab}
-                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-2 text-[13px] font-medium cursor-pointer"
-                >
-                  View Replies
-                </button>
-                <button
-                  type="button"
-                  disabled={busyAction === 'new-round'}
-                  onClick={() => void onCreateDraftRound()}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>New Follow-Up Round</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-5 space-y-4">
-              {/* Editable Client Intro Note */}
-              {editableLink && (
-                <div className="bg-subtle/60 rounded-[18px] border border-[var(--border-subtle)] p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11.5px] font-semibold uppercase tracking-wider text-muted">
-                      Client Greeting
-                    </span>
-                    {!editingIntro && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIntroText(editableLink.introMessage);
-                          setEditingIntro(true);
-                        }}
-                        className="text-[12px] font-medium text-indigo-500 hover:underline cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                    )}
-                  </div>
-
-                  {editingIntro ? (
-                    <div className="mt-2 space-y-2">
-                      <textarea
-                        rows={3}
-                        value={introText}
-                        onChange={(e) => setIntroText(e.target.value)}
-                        className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-[13px] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setEditingIntro(false)}
-                          className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[12px] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyAction === 'intro'}
-                          onClick={async () => {
-                            await onSaveIntroEdit(editableLink.id, introText);
-                            setEditingIntro(false);
-                          }}
-                          className="rounded-full bg-[#18181b] px-3.5 py-1 text-[12px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="mt-1.5 text-[13px] leading-relaxed text-muted">
-                      {editableLink.introMessage}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Question Cards */}
-              {!editableLink || editableLink.questions.length === 0 ? (
-                <div className="bg-subtle/50 rounded-[18px] border border-dashed border-[var(--border-subtle)] p-5 text-center">
-                  <p className="text-[14px] font-medium">No draft questions yet</p>
-                  <p className="mt-1 text-[12.5px] text-muted">
-                    Ask the assistant to suggest questions or add your own below.
-                  </p>
-                </div>
-              ) : (
-                <ol className="space-y-2.5">
-                  {editableLink.questions.map((q) => {
-                    const isEditing = editingQuestionId === q.id;
-                    return (
-                      <li
-                        key={q.id}
-                        className="bg-subtle/70 rounded-[18px] border border-[var(--border-subtle)] p-4"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-semibold text-indigo-500">
-                            Question {q.priorityOrder}
-                          </span>
-                          {!isEditing && (
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingQuestionId(q.id);
-                                  setQuestionDraftText(q.questionText);
-                                }}
-                                aria-label={`Edit question ${q.priorityOrder}`}
-                                className="inline-flex items-center gap-1 text-[12px] font-medium text-muted hover:text-[var(--text-main)] cursor-pointer"
-                              >
-                                <Edit3 className="h-3 w-3" aria-hidden="true" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyAction === `del-q-${q.id}`}
-                                onClick={() => void onDeleteQuestion(q.id)}
-                                aria-label={`Remove question ${q.priorityOrder}`}
-                                className="text-muted hover:text-rose-500 cursor-pointer"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {isEditing ? (
-                          <div className="mt-2 space-y-2">
-                            <textarea
-                              rows={3}
-                              value={questionDraftText}
-                              onChange={(e) =>
-                                setQuestionDraftText(e.target.value)
-                              }
-                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-[13.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                            />
-                            <div className="flex justify-end gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setEditingQuestionId(null)}
-                                className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[12px] cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyAction === `q-${q.id}`}
-                                onClick={async () => {
-                                  await onSaveQuestionEdit(
-                                    q.id,
-                                    questionDraftText,
-                                  );
-                                  setEditingQuestionId(null);
-                                }}
-                                className="rounded-full bg-[#18181b] px-3.5 py-1 text-[12px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                              >
-                                Save
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <p className="mt-1.5 text-[14px] font-medium leading-snug">
-                              {q.questionText}
-                            </p>
-                            {q.whyItMatters && (
-                              <p className="mt-1.5 text-[12.5px] text-muted">
-                                {q.whyItMatters}
-                              </p>
-                            )}
-                          </>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-
-              {/* Add Question Form */}
-              {addingQuestion ? (
-                <form
-                  onSubmit={handleConfirmAddQuestion}
-                  className="bg-subtle/60 space-y-2.5 rounded-[18px] border border-[var(--border-subtle)] p-3.5"
-                >
-                  <textarea
-                    rows={2}
-                    required
-                    minLength={5}
-                    value={newQuestionText}
-                    onChange={(e) => setNewQuestionText(e.target.value)}
-                    placeholder="Write a question for your client…"
-                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-[13.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAddingQuestion(false);
-                        setNewQuestionText('');
-                      }}
-                      className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[12px] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={busyAction === 'add-q'}
-                      className="rounded-full bg-[#18181b] px-3.5 py-1 text-[12px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                    >
-                      Add
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                (!editableLink || editableLink.questions.length < 10) && (
-                  <button
-                    type="button"
-                    onClick={() => setAddingQuestion(true)}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-dashed border-[var(--border-subtle)] py-2.5 text-[13px] font-medium text-muted transition hover:border-indigo-500/50 hover:text-[var(--text-main)] cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Add Question</span>
-                  </button>
-                )
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Sticky Bottom Approve / Share Footer */}
-        {editableLink && editableLink.questions.length > 0 && (
-          <div className="mt-6 border-t border-[var(--border-subtle)] pt-4">
-            {editableLink.status === 'draft' ? (
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  disabled={busyAction === 'approve-link'}
-                  onClick={() => void onApproveLink(editableLink.id)}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#18181b] px-5 py-2.5 text-[14px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                >
-                  {busyAction === 'approve-link' ? (
-                    <Loader2
-                      className="h-4 w-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  <span>
-                    Approve &amp; Generate Client Link ({editableLink.questions.length})
-                  </span>
-                </button>
-                <p className="text-center text-[12px] text-muted">
-                  Your shareable link is only activated after you approve these
-                  questions.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <p className="text-center text-[12px] text-muted">
-                  A pre-written message with your questions &amp; link is ready
-                  to send.
-                </p>
+            {editableLink?.status === 'active' && (
+              <>
                 <button
                   type="button"
                   onClick={() => onCopyClientMessage(editableLink)}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#18181b] px-5 py-2.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
                 >
                   {copiedLinkId === editableLink.id ? (
                     <Check
-                      className="h-4 w-4 text-emerald-400"
+                      className="h-3.5 w-3.5 text-emerald-400"
                       aria-hidden="true"
                     />
                   ) : (
-                    <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
+                    <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
                   <span>
                     {copiedLinkId === editableLink.id
@@ -583,16 +354,747 @@ export function ProjectChatTab({
                 </button>
                 <button
                   type="button"
-                  onClick={onOpenQuestionsTab}
-                  className="w-full text-center text-[12.5px] font-medium text-indigo-500 hover:underline cursor-pointer"
+                  onClick={() => setQuestionsDrawerOpen((prev) => !prev)}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 py-2 text-[13px] font-medium transition cursor-pointer ${
+                    questionsDrawerOpen
+                      ? 'border-indigo-500/50 bg-indigo-500/10 text-indigo-500'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:border-indigo-500/40'
+                  }`}
                 >
-                  Track replies in Questions &amp; Replies &rarr;
+                  <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {questionsDrawerOpen
+                      ? 'Hide Questions'
+                      : `Questions (${editableLink.questions.length})`}
+                  </span>
                 </button>
-              </div>
+              </>
+            )}
+
+            {isSubmittedOnly && (
+              <button
+                type="button"
+                onClick={onOpenQuestionsTab}
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-[13px] font-medium text-emerald-700 transition hover:bg-emerald-500/15 dark:text-emerald-300 cursor-pointer"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>View Client Replies</span>
+              </button>
             )}
           </div>
+        </div>
+
+        {/* Main Body: Chat Column (with inner sticky pill composer) + Smooth Floating Questions Pad */}
+        <div className="relative flex flex-1 flex-col px-5 py-6 sm:px-8 sm:py-7 lg:flex-row lg:items-start lg:gap-0">
+          {/* Chat Reading Column + Self-Contained Sticky Pill Composer */}
+          <div className="flex min-w-0 flex-1 flex-col justify-between">
+            <div
+              className={`mx-auto w-full space-y-6 pb-8 transition-[max-width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                questionsDrawerOpen ? 'max-w-3xl' : 'max-w-4xl'
+              }`}
+            >
+            {messages.map((msg) => {
+              const isUser = msg.role === 'freelancer';
+              const isIntake = msg.messageKind === 'intake_note';
+              const updatedQuestions = Boolean(
+                msg.metadataJson &&
+                  (msg.metadataJson as { questionsUpdated?: boolean })
+                    .questionsUpdated,
+              );
+              const artifact = extractArtifact(msg.metadataJson);
+
+              if (isIntake) {
+                return (
+                  <div
+                    key={msg.id}
+                    className="bg-subtle/70 rounded-[22px] border border-[var(--border-subtle)] p-4 sm:p-5"
+                  >
+                    <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Original Client Message ({project.clientName})
+                    </p>
+                    <p className="mt-2 text-[14.5px] leading-relaxed whitespace-pre-wrap">
+                      {msg.content}
+                    </p>
+                  </div>
+                );
+              }
+
+              if (isUser) {
+                return (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="max-w-[78%] rounded-[22px] rounded-tr-sm bg-[#18181b] px-5 py-3.5 text-[14.5px] leading-relaxed text-white dark:bg-white dark:text-[#0b0b0f]">
+                      <p className="whitespace-pre-wrap">{msg.content}</p>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={msg.id} className="flex items-start gap-3.5">
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-500">
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="bg-subtle/55 rounded-[22px] rounded-tl-sm border border-[var(--border-subtle)] px-5 py-4">
+                      <MarkdownMessage content={msg.content} />
+
+                      {updatedQuestions && (
+                        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                            <CheckCircle2
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Updated clarification questions
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setQuestionsDrawerOpen(true)}
+                            className="text-[12.5px] font-semibold text-indigo-500 hover:underline cursor-pointer"
+                          >
+                            Review &amp; Approve &rarr;
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {artifact && (
+                      <ArtifactCard
+                        artifact={artifact}
+                        projectTitle={project.title}
+                        clientName={project.clientName}
+                        onPreviewDocument={(doc) => setPreviewDoc(doc)}
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {sendingChat && (
+              <div className="flex items-start gap-3.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-500">
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                </span>
+                <div className="bg-subtle/55 rounded-[22px] rounded-tl-sm border border-[var(--border-subtle)] px-5 py-3.5 text-[14px] text-muted">
+                  Working on your request&hellip;
+                </div>
+              </div>
+            )}
+
+            {/* Context-Aware Suggestions Right After Latest Message */}
+            {!sendingChat && (
+              <div className="pt-2">
+                <p className="mb-2.5 text-[12px] font-medium text-muted">
+                  Suggested next
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {contextualSuggestions.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => void onSendMessage(prompt)}
+                      className="bg-subtle/75 rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[12.5px] font-medium text-muted transition hover:border-indigo-500/45 hover:text-[var(--text-main)] cursor-pointer"
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div ref={bottomAnchorRef} />
+            </div>
+
+            {/* Clean Single-Pill Sticky Composer (scoped to Chat column only) */}
+            <div
+              className={`sticky bottom-4 z-20 mx-auto mt-2 w-full transition-[max-width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                questionsDrawerOpen ? 'max-w-3xl' : 'max-w-4xl'
+              }`}
+            >
+              <form
+                onSubmit={handleSubmitChat}
+                className="flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[#f4f4f6]/92 py-1.5 pr-2 pl-5 shadow-xl backdrop-blur-xl transition-all duration-200 focus-within:border-indigo-500/45 focus-within:ring-2 focus-within:ring-indigo-500/15 dark:bg-[#1c1e2b]/92"
+              >
+                <textarea
+                  rows={1}
+                  value={draftChat}
+                  onChange={(e) => setDraftChat(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  disabled={sendingChat}
+                  placeholder="Ask AI assistant — doubts, Agreement PDF, or client email..."
+                  className="max-h-28 min-h-[24px] flex-1 resize-none border-0 bg-transparent py-2 text-[14.5px] leading-snug text-[var(--text-main)] placeholder:text-muted focus:outline-none focus:ring-0 focus-visible:outline-none"
+                />
+
+                <button
+                  type="submit"
+                  disabled={sendingChat || !draftChat.trim()}
+                  aria-label="Send message"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-white transition-all duration-200 hover:scale-105 hover:opacity-90 disabled:scale-100 disabled:opacity-35 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                >
+                  {sendingChat ? (
+                    <Loader2
+                      className="h-4 w-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </form>
+            </div>
+          </div>
+
+          {/* Smooth Sliding & Resizable Floating Questions Pad (stays at chat card z-level) */}
+          <div
+            aria-hidden={!questionsDrawerOpen}
+            style={{ '--pad-width': `${padWidth}px` } as CSSProperties}
+            className={`shrink-0 overflow-hidden ${
+              isResizingPad
+                ? 'transition-none'
+                : 'transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            } ${
+              questionsDrawerOpen
+                ? 'mt-5 max-h-[1400px] w-full opacity-100 lg:mt-0 lg:ml-5 lg:max-h-none lg:w-[var(--pad-width)] lg:sticky lg:top-24'
+                : 'pointer-events-none mt-0 max-h-0 w-full opacity-0 lg:ml-0 lg:w-0'
+            }`}
+          >
+            <div className="relative flex w-full items-stretch">
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Drag left edge to resize questions panel"
+                title="Drag to resize · Double-click to reset"
+                onPointerDown={startPadResize}
+                onDoubleClick={() => setPadWidth(480)}
+                className="group absolute bottom-6 left-0 top-6 z-20 hidden w-3.5 cursor-col-resize items-center justify-center lg:flex"
+              >
+                <span
+                  className={`h-12 w-1 rounded-full transition-colors ${
+                    isResizingPad
+                      ? 'bg-indigo-500'
+                      : 'bg-[var(--border-subtle)] group-hover:bg-indigo-500/70'
+                  }`}
+                />
+              </div>
+
+              <aside
+                aria-label="Clarification Questions Pad"
+                className={`subtle-scrollbar flex w-full flex-col justify-between rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-xl sm:p-6 lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto ${
+                  isResizingPad
+                    ? 'transition-none'
+                    : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                } ${
+                  questionsDrawerOpen
+                    ? 'translate-x-0 scale-100'
+                    : 'translate-x-4 scale-[0.98]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+                    <div className="min-w-0 flex-1">
+                      <span className="inline-flex items-center rounded-full bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                        {editableLink?.status === 'active'
+                          ? 'Approved Client Link'
+                          : 'Draft Questions'}
+                      </span>
+                      <h3 className="mt-2 text-[18px] font-semibold tracking-tight">
+                        {editableLink?.status === 'active'
+                          ? `Round ${editableLink.roundNumber} · Ready to Share`
+                          : `Review Questions (${editableLink?.questions.length ?? 0})`}
+                      </h3>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPadWidth((prev) => (prev >= 560 ? 480 : 620))
+                        }
+                        title={
+                          padWidth >= 560
+                            ? 'Compact panel width'
+                            : 'Expand panel width'
+                        }
+                        aria-label={
+                          padWidth >= 560
+                            ? 'Compact questions pad width'
+                            : 'Expand questions pad width'
+                        }
+                        className="hidden h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:text-[var(--text-main)] lg:inline-flex cursor-pointer"
+                      >
+                        {padWidth >= 560 ? (
+                          <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setQuestionsDrawerOpen(false)}
+                        aria-label="Close questions pad"
+                        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:text-[var(--text-main)] cursor-pointer"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                {isSubmittedOnly ? (
+                  <div className="bg-subtle/60 mt-4 rounded-[18px] border border-[var(--border-subtle)] p-4">
+                    <p className="text-[14px] font-medium">
+                      Client already submitted replies.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuestionsDrawerOpen(false);
+                          onOpenQuestionsTab();
+                        }}
+                        className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-1.5 text-[12.5px] font-medium cursor-pointer"
+                      >
+                        View Replies
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction === 'new-round'}
+                        onClick={() => void onCreateDraftRound()}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 py-1.5 text-[12.5px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>New Round</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4 space-y-4">
+                    {editableLink && (
+                      <div className="bg-subtle/60 rounded-[18px] border border-[var(--border-subtle)] p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                            Client Greeting
+                          </span>
+                          {!editingIntro && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIntroText(editableLink.introMessage);
+                                setEditingIntro(true);
+                              }}
+                              className="text-[12.5px] font-medium text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
+
+                        {editingIntro ? (
+                          <div className="mt-2.5 space-y-2">
+                            <textarea
+                              rows={3}
+                              value={introText}
+                              onChange={(e) => setIntroText(e.target.value)}
+                              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-[13.5px] leading-relaxed"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingIntro(false)}
+                                className="rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[12px] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyAction === 'intro'}
+                                onClick={async () => {
+                                  await onSaveIntroEdit(
+                                    editableLink.id,
+                                    introText,
+                                  );
+                                  setEditingIntro(false);
+                                }}
+                                className="rounded-full bg-[#18181b] px-4 py-1.5 text-[12px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--text-main)]/85">
+                            {editableLink.introMessage}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {editableLink && (
+                      <ol className="space-y-3">
+                        {editableLink.questions.map((q) => {
+                          const isEditing = editingQuestionId === q.id;
+                          return (
+                            <li
+                              key={q.id}
+                              className="bg-subtle/60 rounded-[18px] border border-[var(--border-subtle)] p-4 transition-colors hover:border-indigo-500/30"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11.5px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                  Q{q.priorityOrder}
+                                </span>
+                                {!isEditing && (
+                                  <div className="flex items-center gap-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingQuestionId(q.id);
+                                        setQuestionDraftText(q.questionText);
+                                      }}
+                                      className="inline-flex items-center gap-1 text-[12px] font-medium text-muted transition-colors hover:text-[var(--text-main)] cursor-pointer"
+                                    >
+                                      <Edit3
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyAction === `del-q-${q.id}`}
+                                      onClick={() => void onDeleteQuestion(q.id)}
+                                      aria-label={`Remove question ${q.priorityOrder}`}
+                                      className="text-muted transition-colors hover:text-rose-500 cursor-pointer"
+                                    >
+                                      <Trash2
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              {isEditing ? (
+                                <div className="mt-2.5 space-y-2">
+                                  <textarea
+                                    rows={3}
+                                    value={questionDraftText}
+                                    onChange={(e) =>
+                                      setQuestionDraftText(e.target.value)
+                                    }
+                                    className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-[14px] leading-relaxed"
+                                  />
+                                  <div className="flex justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingQuestionId(null)}
+                                      className="rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[12px] cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyAction === `q-${q.id}`}
+                                      onClick={async () => {
+                                        await onSaveQuestionEdit(
+                                          q.id,
+                                          questionDraftText,
+                                        );
+                                        setEditingQuestionId(null);
+                                      }}
+                                      className="rounded-full bg-[#18181b] px-4 py-1.5 text-[12px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                                    >
+                                      Save
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <p className="mt-2.5 text-[15px] font-medium leading-relaxed text-[var(--text-main)]">
+                                  {q.questionText}
+                                </p>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+
+                    {addingQuestion ? (
+                      <form
+                        onSubmit={handleConfirmAddQuestion}
+                        className="bg-subtle/60 space-y-2.5 rounded-[18px] border border-[var(--border-subtle)] p-4"
+                      >
+                        <textarea
+                          rows={2}
+                          required
+                          minLength={5}
+                          value={newQuestionText}
+                          onChange={(e) => setNewQuestionText(e.target.value)}
+                          placeholder="Add a custom question…"
+                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-[14px] leading-relaxed"
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAddingQuestion(false);
+                              setNewQuestionText('');
+                            }}
+                            className="rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[12px] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={busyAction === 'add-q'}
+                            className="rounded-full bg-[#18181b] px-4 py-1.5 text-[12px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      (!editableLink || editableLink.questions.length < 10) && (
+                        <button
+                          type="button"
+                          onClick={() => setAddingQuestion(true)}
+                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-full border border-dashed border-[var(--border-subtle)] py-2.5 text-[13px] font-medium text-muted transition-colors hover:border-indigo-500/40 hover:text-[var(--text-main)] cursor-pointer"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                          <span>Add Question</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {editableLink && editableLink.questions.length > 0 && (
+                <div className="mt-6 border-t border-[var(--border-subtle)] pt-4">
+                  {editableLink.status === 'draft' ? (
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        disabled={busyAction === 'approve-link'}
+                        onClick={async () => {
+                          await onApproveLink(editableLink.id);
+                        }}
+                        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#18181b] px-4 py-2.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                      >
+                        {busyAction === 'approve-link' ? (
+                          <Loader2
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                        )}
+                        <span>
+                          Approve &amp; Generate Link (
+                          {editableLink.questions.length})
+                        </span>
+                      </button>
+                      <p className="text-center text-[12px] text-muted">
+                        Link activates only after your approval.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <p className="text-center text-[12px] text-muted">
+                        Pre-written invite message + link ready to copy-paste.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onCopyClientMessage(editableLink)}
+                        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#18181b] px-4 py-2.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                      >
+                        {copiedLinkId === editableLink.id ? (
+                          <Check
+                            className="h-4 w-4 text-emerald-400"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ClipboardCopy
+                            className="h-4 w-4"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>
+                          {copiedLinkId === editableLink.id
+                            ? 'Copied! Ready to Paste'
+                            : 'Copy Pre-Written Message + Link'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              </aside>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Slide-Over Drawer 2: Document PDF Reader Preview */}
+      {previewDoc &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="animate-backdrop-in fixed inset-0 z-[100] flex justify-end bg-black/55 backdrop-blur-md"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="doc-preview-title"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPreviewDoc(null);
+            }}
+          >
+            <div className="animate-drawer-in subtle-scrollbar flex h-full w-full max-w-2xl flex-col justify-between overflow-y-auto border-l border-[var(--border-subtle)] bg-white p-6 text-[#111827] shadow-2xl sm:p-8 dark:bg-[#131520] dark:text-[#f5f6fa]">
+              <div>
+                <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-500">
+                      <FileText className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-500">
+                        {previewDoc.docType === 'agreement'
+                          ? 'Project Scope Agreement'
+                          : previewDoc.docType === 'proposal'
+                            ? 'Client Proposal'
+                            : 'Scope Summary'}
+                      </span>
+                      <h3
+                        id="doc-preview-title"
+                        className="mt-0.5 text-xl font-semibold tracking-tight sm:text-2xl"
+                      >
+                        {previewDoc.title}
+                      </h3>
+                      {previewDoc.subtitle && (
+                        <p className="mt-1 text-[13.5px] text-muted">
+                          {previewDoc.subtitle}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDoc(null)}
+                    aria-label="Close document preview"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:text-[var(--text-main)] cursor-pointer"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {/* Metadata Summary Box */}
+                <div className="bg-subtle/70 mt-5 grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border-subtle)] p-4 sm:grid-cols-2">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Client
+                    </p>
+                    <p className="mt-0.5 text-[14px] font-medium">
+                      {project.clientName}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                      Project
+                    </p>
+                    <p className="mt-0.5 text-[14px] font-medium">
+                      {project.title}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Document Clauses */}
+                <div className="mt-6 space-y-6">
+                  {previewDoc.sections.map((sec, idx) => (
+                    <section key={sec.heading} className="space-y-2">
+                      <h4 className="text-[16px] font-semibold tracking-tight">
+                        {idx + 1}. {sec.heading}
+                      </h4>
+                      <p className="text-[14.5px] leading-relaxed text-[#4b5563] dark:text-[#d4d4d8]">
+                        {sec.body}
+                      </p>
+                      {sec.bullets && sec.bullets.length > 0 && (
+                        <ul className="list-disc space-y-1.5 pl-5 text-[14px] text-[#4b5563] marker:text-indigo-500 dark:text-[#d4d4d8]">
+                          {sec.bullets.map((bullet) => (
+                            <li key={bullet}>{bullet}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  ))}
+                </div>
+
+                {previewDoc.docType === 'agreement' && (
+                  <div className="mt-8 grid grid-cols-1 gap-6 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-2">
+                    <div>
+                      <div className="h-8 border-b border-[var(--border-subtle)]" />
+                      <p className="mt-2 text-[12px] text-muted">
+                        {project.clientName} &middot; Signature &amp; Date
+                      </p>
+                    </div>
+                    <div>
+                      <div className="h-8 border-b border-[var(--border-subtle)]" />
+                      <p className="mt-2 text-[12px] text-muted">
+                        Freelancer &middot; Signature &amp; Date
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <p className="mt-6 text-[12px] italic text-muted">
+                  {previewDoc.disclaimer ||
+                    'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.'}
+                </p>
+              </div>
+
+              {/* Sticky Footer Actions */}
+              <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] pt-5">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDocumentText(previewDoc)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-4 py-2 text-[13px] font-medium transition hover:bg-[var(--bg-subtle)] cursor-pointer"
+                >
+                  {copiedDocText ? (
+                    <Check
+                      className="h-4 w-4 text-emerald-500"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>{copiedDocText ? 'Copied Text' : 'Copy Text'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadProjectDocumentPdf({
+                      docType: previewDoc.docType,
+                      title: previewDoc.title,
+                      subtitle: previewDoc.subtitle,
+                      projectTitle: project.title,
+                      clientName: project.clientName,
+                      sections: previewDoc.sections,
+                      disclaimer: previewDoc.disclaimer,
+                    })
+                  }
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  <span>Download PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
         )}
-      </aside>
-    </div>
+    </>
   );
 }

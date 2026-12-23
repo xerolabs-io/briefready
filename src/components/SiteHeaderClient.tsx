@@ -264,8 +264,16 @@ function HeaderMarkup({
   const navLinks = isSignedIn ? signedInLinks : signedOutLinks;
 
   return (
-    <>
-      <header className="bento-card sticky top-3 z-40 flex items-center justify-between gap-4 rounded-[24px] px-5 py-3.5 shadow-sm sm:px-7">
+    <div className="sticky top-0 z-40 -mt-3 pt-3">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-3 top-0 -z-10 h-10 sm:-inset-x-4"
+        style={{
+          background:
+            'linear-gradient(to bottom, var(--bg-canvas) 0%, var(--bg-canvas) 58%, transparent 100%)',
+        }}
+      />
+      <header className="bento-card relative flex items-center justify-between gap-4 rounded-[24px] px-5 py-3.5 shadow-sm sm:px-7">
         <Link href="/" className="group flex shrink-0 items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#111116] text-white transition-transform duration-300 group-hover:rotate-45 dark:bg-white dark:text-[#0b0b0f]">
             <svg
@@ -365,7 +373,7 @@ function HeaderMarkup({
       {mobileOpen && (
         <div
           id="mobile-nav-drawer"
-          className="bento-card flex flex-col gap-1.5 rounded-[22px] p-3 shadow-lg md:hidden"
+          className="bento-card mt-3 flex flex-col gap-1.5 rounded-[22px] p-3 shadow-lg md:hidden"
         >
           {navLinks.map((item) => {
             const Icon = item.icon;
@@ -401,7 +409,7 @@ function HeaderMarkup({
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }
 

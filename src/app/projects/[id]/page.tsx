@@ -13,6 +13,7 @@ import {
   briefVersions,
   clarificationLinks,
   clarificationQuestions,
+  projectDocuments,
   projectMessages,
   projects,
   tasks,
@@ -55,44 +56,56 @@ async function ProjectDetailContent({
     notFound();
   }
 
-  const [items, versions, links, projectTasks, messages, allWorkspaceProjects] =
-    await Promise.all([
-      db
-        .select()
-        .from(briefItems)
-        .where(eq(briefItems.projectId, id))
-        .orderBy(asc(briefItems.sortOrder), asc(briefItems.createdAt)),
-      db
-        .select()
-        .from(briefVersions)
-        .where(eq(briefVersions.projectId, id))
-        .orderBy(desc(briefVersions.versionNumber)),
-      db
-        .select()
-        .from(clarificationLinks)
-        .where(eq(clarificationLinks.projectId, id))
-        .orderBy(desc(clarificationLinks.roundNumber)),
-      db
-        .select()
-        .from(tasks)
-        .where(eq(tasks.projectId, id))
-        .orderBy(asc(tasks.position), asc(tasks.createdAt)),
-      db
-        .select()
-        .from(projectMessages)
-        .where(eq(projectMessages.projectId, id))
-        .orderBy(asc(projectMessages.createdAt)),
-      db
-        .select({
-          id: projects.id,
-          isCommitted: projects.isCommitted,
-          triageStatus: projects.triageStatus,
-          estimatedHoursMin: projects.estimatedHoursMin,
-          estimatedHoursMax: projects.estimatedHoursMax,
-        })
-        .from(projects)
-        .where(eq(projects.workspaceId, ctx.workspace.id)),
-    ]);
+  const [
+    items,
+    versions,
+    links,
+    projectTasks,
+    messages,
+    documents,
+    allWorkspaceProjects,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(briefItems)
+      .where(eq(briefItems.projectId, id))
+      .orderBy(asc(briefItems.sortOrder), asc(briefItems.createdAt)),
+    db
+      .select()
+      .from(briefVersions)
+      .where(eq(briefVersions.projectId, id))
+      .orderBy(desc(briefVersions.versionNumber)),
+    db
+      .select()
+      .from(clarificationLinks)
+      .where(eq(clarificationLinks.projectId, id))
+      .orderBy(desc(clarificationLinks.roundNumber)),
+    db
+      .select()
+      .from(tasks)
+      .where(eq(tasks.projectId, id))
+      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+    db
+      .select()
+      .from(projectMessages)
+      .where(eq(projectMessages.projectId, id))
+      .orderBy(asc(projectMessages.createdAt)),
+    db
+      .select()
+      .from(projectDocuments)
+      .where(eq(projectDocuments.projectId, id))
+      .orderBy(desc(projectDocuments.createdAt)),
+    db
+      .select({
+        id: projects.id,
+        isCommitted: projects.isCommitted,
+        triageStatus: projects.triageStatus,
+        estimatedHoursMin: projects.estimatedHoursMin,
+        estimatedHoursMax: projects.estimatedHoursMax,
+      })
+      .from(projects)
+      .where(eq(projects.workspaceId, ctx.workspace.id)),
+  ]);
 
   const linkIds = links.map((l) => l.id);
   const questions = linkIds.length
@@ -225,6 +238,15 @@ async function ProjectDetailContent({
           estimatedHours: t.estimatedHours,
         }))}
         initialMessages={resolvedMessages}
+        initialDocuments={documents.map((d) => ({
+          id: d.id,
+          docType: d.docType as 'agreement' | 'proposal' | 'scope_summary',
+          title: d.title,
+          subtitle: d.subtitle,
+          sectionsJson: d.sectionsJson,
+          disclaimer: d.disclaimer,
+          createdAt: d.createdAt.toISOString(),
+        }))}
         weeklyCapacityHours={ctx.workspace.weeklyCapacityHours}
         committedHoursElsewhere={committedHoursElsewhere}
       />
