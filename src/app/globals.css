@@ -405,3 +405,33 @@ html.dark .subtle-scrollbar::-webkit-scrollbar-thumb {
 html.dark .subtle-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.28);
 }
+
+#privacyToc a.is-active {
+  background-color: var(--bg-subtle);
+  color: var(--text-main);
+  font-weight: 600;
+  border-left: 2px solid #6366f1;
+}
+
+@media print {
+  header,
+  footer,
+  #mobile-nav-drawer,
+  #privacyAside,
+  #privacyToc,
+  #printPrivacyBtn,
+  #privacyHomeBtn {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0b0b0f !important;
+    padding: 0 !important;
+  }
+
+  .bento-card {
+    border: none !important;
+    box-shadow: none !important;
+  }
+}
