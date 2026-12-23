@@ -1,0 +1,458 @@
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { getDb } from '@/db';
+import {
+  activityEvents,
+  briefItems,
+  briefVersions,
+  clarificationLinks,
+  clarificationQuestions,
+  projectMessages,
+  projects,
+  tasks,
+  type BriefDiff,
+  type BriefSnapshot,
+  type WorkerJob,
+} from '@/db/schema';
+import {
+  resolveClientReply,
+  type ReplyResolutionContext,
+} from '@/lib/analyzer/resolve-reply';
+import { computePriorityAndRisk, scanMessageSignals } from '@/lib/analyzer/rules';
+import { newId } from '@/lib/ids';
+import { completeWorkerJob, failWorkerJob } from '@/lib/worker-queue';
+
+async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
+  if (!job.linkId) {
+    throw new Error('resolve_client_reply job is missing linkId');
+  }
+
+  const db = getDb();
+
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, job.projectId))
+    .limit(1);
+
+  if (!project) {
+    return;
+  }
+
+  const [link] = await db
+    .select()
+    .from(clarificationLinks)
+    .where(eq(clarificationLinks.id, job.linkId))
+    .limit(1);
+
+  if (!link) {
+    return;
+  }
+
+  const [currentItems, roundQuestions, projectTasks] = await Promise.all([
+    db
+      .select()
+      .from(briefItems)
+      .where(eq(briefItems.projectId, project.id))
+      .orderBy(asc(briefItems.sortOrder)),
+    db
+      .select()
+      .from(clarificationQuestions)
+      .where(eq(clarificationQuestions.linkId, link.id))
+      .orderBy(asc(clarificationQuestions.priorityOrder)),
+    db
+      .select()
+      .from(tasks)
+      .where(eq(tasks.projectId, project.id))
+      .orderBy(asc(tasks.position)),
+  ]);
+
+  const context: ReplyResolutionContext = {
+    projectTitle: project.title,
+    clientName: project.clientName,
+    roundNumber: link.roundNumber,
+    rawMessage: project.rawMessage,
+    currentSummary: project.summary,
+    currentDeadlineText: project.deadlineText,
+    currentBudgetText: project.budgetText,
+    clientNote: link.clientNote,
+    items: currentItems.map((i) => ({
+      id: i.id,
+      category: i.category,
+      fieldKey: i.fieldKey,
+      label: i.label,
+      value: i.value,
+      status: i.status as 'confirmed' | 'unclear' | 'missing',
+      isLockedByFreelancer: i.isLockedByFreelancer,
+    })),
+    questions: roundQuestions.map((q) => ({
+      id: q.id,
+      briefItemId: q.briefItemId,
+      priorityOrder: q.priorityOrder,
+      questionText: q.questionText,
+      whyItMatters: q.whyItMatters,
+      answerText: q.answerText ?? '',
+    })),
+    tasks: projectTasks.map((t) => ({
+      id: t.id,
+      briefItemId: t.briefItemId,
+      title: t.title,
+      status: t.status as 'ready_to_start' | 'blocked_waiting_on_client' | 'done',
+      estimatedHours: t.estimatedHours,
+    })),
+  };
+
+  // Run AI + deterministic resolution outside DB transaction locks
+  const resolution = await resolveClientReply(context);
+
+  await db.transaction(async (tx) => {
+    const [latestProject] = await tx
+      .select()
+      .from(projects)
+      .where(eq(projects.id, project.id))
+      .limit(1);
+
+    if (!latestProject) return;
+
+    const latestItems = await tx
+      .select()
+      .from(briefItems)
+      .where(eq(briefItems.projectId, project.id))
+      .orderBy(asc(briefItems.sortOrder));
+
+    const itemById = new Map(latestItems.map((i) => [i.id, i]));
+    const nextVersion = latestProject.currentVersion + 1;
+    const now = new Date();
+
+    // 1. Update question clarity evaluations
+    for (const ev of resolution.questionEvaluations) {
+      await tx
+        .update(clarificationQuestions)
+        .set({ answerClarity: ev.answerClarity })
+        .where(
+          and(
+            eq(clarificationQuestions.id, ev.questionId),
+            eq(clarificationQuestions.linkId, link.id),
+          ),
+        );
+    }
+
+    // 2. Apply verified updates to unlocked brief items & build diff
+    const diff: BriefDiff = {
+      flippedToConfirmed: [],
+      added: [],
+      changed: [],
+      dropped: [],
+    };
+
+    for (const upd of resolution.itemUpdates) {
+      const prev = itemById.get(upd.itemId);
+      if (!prev || prev.isLockedByFreelancer) continue;
+
+      await tx
+        .update(briefItems)
+        .set({
+          value: upd.newValue,
+          status: upd.newStatus,
+          verbatimQuote: upd.verbatimQuote ?? prev.verbatimQuote,
+          resolvedInVersion:
+            upd.newStatus === 'confirmed' ? nextVersion : prev.resolvedInVersion,
+          updatedAt: now,
+        })
+        .where(eq(briefItems.id, prev.id));
+
+      if (prev.status !== 'confirmed' && upd.newStatus === 'confirmed') {
+        diff.flippedToConfirmed.push({
+          itemId: prev.id,
+          label: prev.label,
+          previousValue: prev.value,
+          newValue: upd.newValue,
+        });
+      } else if (prev.value !== upd.newValue) {
+        diff.changed.push({
+          itemId: prev.id,
+          label: prev.label,
+          previousValue: prev.value,
+          newValue: upd.newValue,
+        });
+      }
+    }
+
+    // 3. Insert newly surfaced brief items from client replies
+    let maxSort = latestItems.reduce(
+      (max, item) => Math.max(max, item.sortOrder),
+      0,
+    );
+    const createdItemByFieldKey = new Map<string, string>();
+
+    for (const added of resolution.newItems) {
+      const newItemId = newId();
+      maxSort += 1;
+
+      await tx.insert(briefItems).values({
+        id: newItemId,
+        projectId: project.id,
+        category: added.category,
+        fieldKey: added.fieldKey,
+        label: added.label,
+        value: added.value,
+        status: added.status,
+        verbatimQuote: added.verbatimQuote,
+        resolvedInVersion: added.status === 'confirmed' ? nextVersion : null,
+        sortOrder: maxSort,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      createdItemByFieldKey.set(added.fieldKey, newItemId);
+      diff.added.push({
+        itemId: newItemId,
+        label: added.label,
+        status: added.status,
+        value: added.value,
+      });
+    }
+
+    // 4. Sync existing tasks & insert any newly revealed tasks
+    let tasksUnblockedCount = 0;
+    const latestTasks = await tx
+      .select()
+      .from(tasks)
+      .where(eq(tasks.projectId, project.id));
+    const taskById = new Map(latestTasks.map((t) => [t.id, t]));
+
+    for (const tu of resolution.taskUpdates) {
+      const existingTask = taskById.get(tu.taskId);
+      if (!existingTask || existingTask.status === 'done') continue;
+      if (existingTask.status !== tu.newStatus) {
+        await tx
+          .update(tasks)
+          .set({ status: tu.newStatus, updatedAt: now })
+          .where(eq(tasks.id, existingTask.id));
+
+        if (
+          existingTask.status === 'blocked_waiting_on_client' &&
+          tu.newStatus === 'ready_to_start'
+        ) {
+          tasksUnblockedCount += 1;
+        }
+      }
+    }
+
+    let maxTaskPos = latestTasks.reduce(
+      (max, t) => Math.max(max, t.position),
+      0,
+    );
+    const existingFieldKeyToItemId = new Map<string, string>();
+    for (const i of latestItems) {
+      if (i.fieldKey) existingFieldKeyToItemId.set(i.fieldKey, i.id);
+    }
+
+    for (const nt of resolution.newTasks) {
+      maxTaskPos += 1;
+      const linkedItemId = nt.linkedFieldKey
+        ? createdItemByFieldKey.get(nt.linkedFieldKey) ??
+          existingFieldKeyToItemId.get(nt.linkedFieldKey) ??
+          null
+        : null;
+
+      await tx.insert(tasks).values({
+        id: newId(),
+        workspaceId: latestProject.workspaceId,
+        projectId: project.id,
+        briefItemId: linkedItemId,
+        title: nt.title,
+        status: nt.status,
+        estimatedHours: nt.estimatedHours,
+        position: maxTaskPos,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      if (nt.status === 'ready_to_start') {
+        tasksUnblockedCount += 1;
+      }
+    }
+
+    // 5. Recompute brief version snapshot & project risk/priority
+    const refreshedItems = await tx
+      .select()
+      .from(briefItems)
+      .where(eq(briefItems.projectId, project.id))
+      .orderBy(asc(briefItems.sortOrder));
+
+    const updatedDeadlineText =
+      resolution.deadlineText ?? latestProject.deadlineText;
+    const updatedBudgetText = resolution.budgetText ?? latestProject.budgetText;
+
+    const combinedSignalText = [
+      latestProject.rawMessage,
+      updatedDeadlineText !== 'To be confirmed' ? updatedDeadlineText : '',
+      updatedBudgetText !== 'To be confirmed' ? updatedBudgetText : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const signals = scanMessageSignals(combinedSignalText);
+    const recalculated = computePriorityAndRisk(
+      signals,
+      refreshedItems.map((i) => ({
+        category: i.category as 'deliverable',
+        fieldKey: i.fieldKey,
+        label: i.label,
+        value: i.value,
+        status: i.status as 'confirmed' | 'unclear' | 'missing',
+        verbatimQuote: i.verbatimQuote,
+        quoteStart: i.quoteStart,
+        quoteEnd: i.quoteEnd,
+        sortOrder: i.sortOrder,
+      })),
+    );
+
+    const snapshot: BriefSnapshot = {
+      summary: resolution.summary,
+      deadlineText: updatedDeadlineText,
+      budgetText: updatedBudgetText,
+      estimatedHoursMin: latestProject.estimatedHoursMin,
+      estimatedHoursMax: latestProject.estimatedHoursMax,
+      items: refreshedItems.map((i) => ({
+        id: i.id,
+        category: i.category,
+        fieldKey: i.fieldKey,
+        label: i.label,
+        value: i.value,
+        status: i.status as 'confirmed' | 'unclear' | 'missing',
+        verbatimQuote: i.verbatimQuote,
+      })),
+    };
+
+    const nextTriageStatus =
+      latestProject.triageStatus === 'needs_reply' ||
+      latestProject.triageStatus === 'ready_to_build'
+        ? recalculated.triageStatus
+        : latestProject.triageStatus;
+
+    await tx
+      .update(projects)
+      .set({
+        summary: resolution.summary,
+        deadlineText: updatedDeadlineText,
+        budgetText: updatedBudgetText,
+        priorityScore: recalculated.priorityScore,
+        riskLevel: recalculated.riskLevel,
+        triageStatus: nextTriageStatus,
+        currentVersion: nextVersion,
+        lastAnalyzedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(projects.id, project.id));
+
+    await tx.insert(briefVersions).values({
+      id: newId(),
+      projectId: project.id,
+      versionNumber: nextVersion,
+      sourceType: 'client_link_reply',
+      snapshotJson: snapshot,
+      diffJson: diff,
+      createdAt: now,
+    });
+
+    const summaryParts = [
+      `Version ${nextVersion}`,
+      diff.flippedToConfirmed.length > 0
+        ? `${diff.flippedToConfirmed.length} requirement${diff.flippedToConfirmed.length === 1 ? '' : 's'} confirmed`
+        : null,
+      tasksUnblockedCount > 0
+        ? `${tasksUnblockedCount} task${tasksUnblockedCount === 1 ? '' : 's'} ready`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    await tx.insert(activityEvents).values({
+      id: newId(),
+      workspaceId: latestProject.workspaceId,
+      projectId: project.id,
+      eventType: 'version_updated',
+      title: `Brief updated from ${latestProject.clientName}'s reply`,
+      detail: summaryParts,
+      createdAt: now,
+    });
+
+    await tx.insert(projectMessages).values({
+      id: newId(),
+      projectId: project.id,
+      role: 'assistant',
+      messageKind: 'client_reply_summary',
+      content: resolution.freelancerDigest,
+      metadataJson: {
+        providerUsed: resolution.providerUsed,
+        roundNumber: link.roundNumber,
+        versionNumber: nextVersion,
+      },
+      createdAt: now,
+    });
+  });
+}
+
+export async function processWorkerJob(job: WorkerJob): Promise<void> {
+  if (job.jobType === 'resolve_client_reply') {
+    await executeResolveClientReplyJob(job);
+    return;
+  }
+
+  // 'analyze_brief' jobs are currently handled synchronously on creation;
+  // claiming and completing ensures backwards compatibility for queued rows.
+}
+
+/**
+ * Atomically claims a specific pending worker job row and executes it
+ * immediately inside the request lifecycle. Safe against double-claiming
+ * alongside `/api/workers/process`.
+ */
+export async function processClaimedWorkerJobById(
+  jobId: string,
+  workerId: string,
+): Promise<'completed' | 'skipped' | 'failed'> {
+  const db = getDb();
+
+  const claimed = await db.execute<WorkerJob>(sql`
+    update worker_jobs
+    set
+      status = 'processing',
+      attempts = attempts + 1,
+      worker_id = ${workerId},
+      locked_at = now()
+    where id = ${jobId}
+      and status = 'pending'
+    returning
+      id,
+      workspace_id as "workspaceId",
+      project_id as "projectId",
+      link_id as "linkId",
+      job_type as "jobType",
+      status,
+      attempts,
+      max_attempts as "maxAttempts",
+      payload,
+      last_error as "lastError",
+      worker_id as "workerId",
+      locked_at as "lockedAt",
+      completed_at as "completedAt",
+      created_at as "createdAt"
+  `);
+
+  const job = claimed.rows[0];
+  if (!job) {
+    return 'skipped';
+  }
+
+  try {
+    await processWorkerJob(job);
+    await completeWorkerJob(job.id);
+    return 'completed';
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Worker job failed';
+    await failWorkerJob(job.id, message);
+    return 'failed';
+  }
+}

@@ -164,16 +164,23 @@ export function computePriorityAndRisk(
   const unclearCount = items.filter((i) => i.status === 'unclear').length;
   const missingCount = items.filter((i) => i.status === 'missing').length;
   const contradictionCount = items.filter(
-    (i) => i.category === 'contradiction',
+    (i) => i.category === 'contradiction' && i.status !== 'confirmed',
   ).length;
+  const unresolvedCount = unclearCount + missingCount;
 
-  let score = Math.round(signals.ruleScore * 0.45);
+  // Once all brief items are confirmed cleanly, raw-message ambiguity signals
+  // from the initial email no longer hold the brief in a high-risk state.
+  const baseRuleWeight =
+    unresolvedCount === 0 && contradictionCount === 0
+      ? Math.min(20, Math.round(signals.ruleScore * 0.2))
+      : Math.round(signals.ruleScore * 0.45);
+
+  let score = baseRuleWeight;
   score += Math.min(24, missingCount * 8);
   score += Math.min(24, unclearCount * 8);
   score += Math.min(20, contradictionCount * 15);
   score = Math.max(10, Math.min(99, score));
 
-  const unresolvedCount = unclearCount + missingCount;
   const riskLevel: 'high' | 'medium' | 'low' =
     score >= 70 || contradictionCount > 0 || unresolvedCount >= 3
       ? 'high'

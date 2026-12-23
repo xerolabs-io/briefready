@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   Edit3,
+  ExternalLink,
   FileText,
   ListChecks,
   Loader2,
@@ -928,6 +929,18 @@ export function ProjectChatTab({
                             : 'Copy Pre-Written Message + Link'}
                         </span>
                       </button>
+                      <a
+                        href={`/q/${editableLink.token}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2 text-[13px] font-medium transition hover:border-indigo-500/40"
+                      >
+                        <ExternalLink
+                          className="h-3.5 w-3.5 text-indigo-500"
+                          aria-hidden="true"
+                        />
+                        <span>Open Live Client Link</span>
+                      </a>
                     </div>
                   )}
                 </div>

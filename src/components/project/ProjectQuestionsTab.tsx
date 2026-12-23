@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardCopy,
   Clock,
+  ExternalLink,
   MessageSquare,
   Plus,
   Sparkles,
@@ -135,28 +136,42 @@ export function ProjectQuestionsTab({
 
                   <div className="flex flex-wrap items-center gap-2.5">
                     {round.status === 'active' && (
-                      <button
-                        type="button"
-                        onClick={() => onCopyClientMessage(round)}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                      >
-                        {copiedLinkId === round.id ? (
-                          <Check
-                            className="h-4 w-4 text-emerald-400"
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onCopyClientMessage(round)}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                        >
+                          {copiedLinkId === round.id ? (
+                            <Check
+                              className="h-4 w-4 text-emerald-400"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <ClipboardCopy
+                              className="h-4 w-4"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>
+                            {copiedLinkId === round.id
+                              ? 'Copied! Ready to Paste'
+                              : 'Copy Pre-Written Message + Link'}
+                          </span>
+                        </button>
+                        <a
+                          href={`/q/${round.token}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2 text-[13px] font-medium transition hover:border-indigo-500/40"
+                        >
+                          <ExternalLink
+                            className="h-3.5 w-3.5 text-indigo-500"
                             aria-hidden="true"
                           />
-                        ) : (
-                          <ClipboardCopy
-                            className="h-4 w-4"
-                            aria-hidden="true"
-                          />
-                        )}
-                        <span>
-                          {copiedLinkId === round.id
-                            ? 'Copied! Ready to Paste'
-                            : 'Copy Pre-Written Message + Link'}
-                        </span>
-                      </button>
+                          <span>Open Link</span>
+                        </a>
+                      </>
                     )}
 
                     {round.status === 'draft' && (

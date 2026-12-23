@@ -6,6 +6,7 @@ import {
   completeWorkerJob,
   failWorkerJob,
 } from '@/lib/worker-queue';
+import { processWorkerJob } from '@/lib/worker-runner';
 
 function isAuthorizedWorkerRequest(request: Request): boolean {
   const configuredSecret = process.env.WORKER_SECRET?.trim();
@@ -46,8 +47,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    // Part 2 & Part 3 will dispatch `job.jobType` ('analyze_brief' | 'resolve_client_reply')
-    // to the AI + quote-verifier pipeline here.
+    await processWorkerJob(job);
     await completeWorkerJob(job.id);
     return NextResponse.json({
       processed: true,

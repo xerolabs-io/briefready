@@ -172,7 +172,7 @@ export function ProjectBriefTab({
   const confirmedCount = items.filter((i) => i.status === 'confirmed').length;
   const unresolvedCount = items.length - confirmedCount;
   const contradictionsCount = items.filter(
-    (i) => i.category === 'contradiction',
+    (i) => i.category === 'contradiction' && i.status !== 'confirmed',
   ).length;
 
   const projectHoursMax =
