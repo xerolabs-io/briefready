@@ -26,7 +26,7 @@ export function DemoBannerActions() {
     setBusy('exit');
     try {
       await fetch('/api/demo/exit', { method: 'POST' });
-      router.push('/');
+      router.replace('/');
       router.refresh();
     } finally {
       setBusy(null);

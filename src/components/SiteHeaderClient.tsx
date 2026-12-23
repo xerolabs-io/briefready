@@ -274,7 +274,10 @@ function HeaderMarkup({
         }}
       />
       <header className="bento-card relative flex items-center justify-between gap-4 rounded-[24px] px-5 py-3.5 shadow-sm sm:px-7">
-        <Link href="/" className="group flex shrink-0 items-center gap-3">
+        <Link
+          href={isSignedIn ? '/dashboard' : '/'}
+          className="group flex shrink-0 items-center gap-3"
+        >
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#111116] text-white transition-transform duration-300 group-hover:rotate-45 dark:bg-white dark:text-[#0b0b0f]">
             <svg
               width="20"

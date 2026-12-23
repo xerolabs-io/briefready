@@ -22,6 +22,14 @@ async function hasValidDemoCookie(req: NextRequest): Promise<boolean> {
 }
 
 const clerkProxy = clerkMiddleware(async (auth, req) => {
+  if (req.nextUrl.pathname === '/') {
+    const { userId } = await auth();
+    if (userId || (await hasValidDemoCookie(req))) {
+      return NextResponse.redirect(new URL('/dashboard', req.url));
+    }
+    return NextResponse.next();
+  }
+
   if (!isProtectedPage(req) && !isProtectedApi(req)) {
     return NextResponse.next();
   }
@@ -47,6 +55,10 @@ export async function proxy(req: NextRequest, event: NextFetchEvent) {
 
   // Fallback while Clerk keys are not yet configured in .env:
   // still protect private pages/APIs unless a valid demo cookie is present.
+  if (req.nextUrl.pathname === '/' && (await hasValidDemoCookie(req))) {
+    return NextResponse.redirect(new URL('/dashboard', req.url));
+  }
+
   if (isProtectedPage(req) || isProtectedApi(req)) {
     if (await hasValidDemoCookie(req)) {
       return NextResponse.next();
