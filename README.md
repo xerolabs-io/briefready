@@ -74,8 +74,11 @@ BriefReady intercepts messy client messages **before any commitment is made**:
 - **Side-Peek Task Drawer:** Edit notes, sub-checklists (`checklist_json`), due dates, estimated hours, linked project, and priority.
 - **Standalone Workspace Notes:** Rich Markdown notes (`workspace_notes`) categorized by `general`, `meeting`, `spec`, or `checklist`, supporting project linking, pinning, checklists, and live Markdown preview.
 
-### 6. Auth, Zero-Signup Demo Sandbox & Governance
+### 6. Auth, Browser Request Signing, Integrity Seals & Demo Sandbox
 - **Clerk Google Authentication:** Seamless sign-in/sign-up (`/sign-in`, `/sign-up`) with automatic signed-in redirect from `/` to `/dashboard` and `/__clerk(.*)` proxy support for Clerk production instances.
+- **ECDSA P-256 Browser Request Signing:** Authenticated workspace reads and mutations sign canonical request payloads (`METHOD`, path + query, timestamp, UUID nonce, SHA-256 body digest) using non-extractable WebCrypto keys stored in IndexedDB (`src/lib/security/browser-signer.ts`). Server verification rejects replays via `signature_nonces` and enforces fresh session login (`REAUTH_REQUIRED`) after key revocation.
+- **HMAC-SHA256 Database Integrity Seals:** `brief_versions`, `project_documents`, and `clarification_links` persist `integrity_sig` digests signed with `INTEGRITY_SECRET`. Public `/q/[token]` links fail closed on seal mismatches, and tampered documents block PDF export in Project Room.
+- **Atomic Postgres Token-Bucket Rate Limiting:** All high-cost AI, batch, mutation, demo, key-enrollment, and public `/q/[token]` routes enforce fixed millitoken pools backed by `rate_limit_buckets` with HTTP `429` + `Retry-After` responses.
 - **Instant Demo Sandbox (`Try the demo`):** Issues a signed HMAC-SHA256 `HttpOnly` cookie (`briefready_demo`) tied to an isolated Neon Postgres demo workspace pre-loaded with 3 realistic client projects (`high` risk vague brief, active `/q/<token>` awaiting client reply, and `ready_to_build` resolved project). Supports instant reset (`POST /api/demo/reset`) and exit (`POST /api/demo/exit`).
 - **Daylight & Deep Space Themes:** Adaptive light/dark UI across landing pages, workspace, `/roadmap`, and printable `/privacy-policy`.
 
@@ -91,11 +94,11 @@ flowchart LR
     C -->|Fallback| C2[OpenRouter Free]
     C -->|Guaranteed Offline| C3[Rule Engine rules.ts]
     C1 & C2 & C3 --> D[Verbatim Quote Offset Verifier]
-    D --> E[(Neon Postgres · 12 Tables)]
+    D --> E[(Neon Postgres · 15 Tables + HMAC Seals)]
     E --> F[Project Room: AI Copilot + Brief Review]
     F -->|Freelancer Approves| G[Active One-Time /q/token Link]
     G -->|Client Submits Answers| H[POST /api/q/token]
-    H --> I[worker_jobs · FOR UPDATE SKIP LOCKED]
+    H --> I[worker_jobs · Retry & Reclaim Queue]
     I --> J[Update Brief + Version Diff + Unblock Tasks + Chat Summary]
 ```
 
@@ -127,10 +130,13 @@ Defined in `src/db/schema.ts` and managed with `drizzle-kit`:
 6. **`clarification_questions`** — Round questions linked to open brief items (`priorityOrder`, `questionText`, `whyItMatters`, `answerText`, `answeredAt`).
 7. **`tasks`** — Execution tasks (`status` [`ready_to_start` | `blocked_waiting_on_client` | `done`], `priority` [`urgent` | `high` | `normal` | `low`], `estimatedHours`, `dueDate`, `notes`, `checklistJson`, `position`).
 8. **`workspace_notes`** — Standalone/project-linked Notion-style notes (`title`, `category` [`general` | `meeting` | `spec` | `checklist`], `content`, `checklistJson`, `isPinned`).
-9. **`worker_jobs`** — Durable Postgres job queue (`jobType`, `status` [`pending` | `processing` | `completed` | `failed`], `payloadJson`, `attempts`, `lockedBy`, `lockedAt`).
+9. **`worker_jobs`** — Durable Postgres job queue (`jobType`, `status` [`pending` | `processing` | `completed` | `failed`], `payloadJson`, `attempts`, `nextRunAt`, `lockedBy`, `lockedAt`, plus exponential backoff & stale-lock reclamation).
 10. **`project_messages`** — AI Project Assistant conversation history (`role`, `messageKind`, `content`).
-11. **`project_documents`** — AI-generated Agreements & Scope Proposals persisted as structured JSON (`docType` [`agreement` | `proposal`], `title`, `summary`, `sectionsJson`).
-12. **`activity_events`** — Workspace timeline audit log (`brief_analyzed`, `clarification_approved`, `client_replied`, `version_updated`, `scope_committed`, `task_completed`).
+11. **`project_documents`** — AI-generated Agreements & Scope Proposals persisted as structured JSON (`docType` [`agreement` | `proposal`], `title`, `summary`, `sectionsJson`, `integritySig`).
+12. **`activity_events`** — Workspace timeline audit log (`brief_analyzed`, `clarification_approved`, `client_replied`, `version_updated`, `scope_committed`, `task_completed`, `security_key_enrolled`, `security_key_revoked`).
+13. **`rate_limit_buckets`** — Atomic Postgres token-bucket state (`poolKey`, `millitokens`, `lastRefillAt`) shared across serverless instances.
+14. **`workspace_signing_keys`** — Enrolled WebCrypto ECDSA P-256 public SPKI keys per workspace & actor scope (`keyFingerprint`, `deviceLabel`, `status` [`active` | `revoked`], `revokedSessionId`, `lastUsedAt`).
+15. **`signature_nonces`** — Short-TTL request nonces preventing signed-request replay attacks.
 
 ---
 
@@ -159,7 +165,7 @@ Defined in `src/db/schema.ts` and managed with `drizzle-kit`:
 
 ## API Reference
 
-All protected API routes authenticate either via **Clerk session** or a valid signed **`briefready_demo` cookie** (`401 Unauthorized` otherwise). Payloads are validated with **Zod** (`400 Bad Request` on validation failure).
+All protected API routes authenticate either via **Clerk session** or a valid signed **`briefready_demo` cookie** (`401 Unauthorized` otherwise), enforce same-origin checks and atomic Postgres token-bucket rate limits (`429 Too Many Requests` with `Retry-After`), and require valid **ECDSA P-256 browser request signatures** on authenticated mutations and sensitive reads. Payloads are validated with **Zod** (`400 Bad Request` on validation failure).
 
 ### Health & Demo Sandbox
 
@@ -360,14 +366,30 @@ All protected API routes authenticate either via **Clerk session** or a valid si
 
 ---
 
+### Browser Security Keys
+
+#### `GET /api/security/keys`
+*Protected + ECDSA Signed.* Lists enrolled browser ECDSA P-256 public keys (`active` & `revoked`) for the current workspace and actor scope, plus `currentKeyId`.
+
+#### `POST /api/security/keys`
+*Protected + Rate-Limited (`key_enroll`).* Enrolls a non-extractable browser ECDSA P-256 SPKI keypair after verifying its Proof-of-Possession signature (`popSignature`). Blocks re-enrollment with `401 REAUTH_REQUIRED` if an existing key on the account was revoked until the user signs in with a new session.
+
+#### `DELETE /api/security/keys/[id]`
+*Protected (`id` must be UUID) + ECDSA Signed.* Revokes an active browser signing key, records `revokedSessionId` + `security_key_revoked` activity event, and returns `{ ok: true, revokedKeyId, revokedCurrentKey, reauthRequired: true }`.
+
+---
+
 ### Background Worker Queue
 
 #### `POST /api/workers/process`
-*Secret-Protected in Production.* Claims one pending job from `worker_jobs` using `FOR UPDATE SKIP LOCKED` and executes `processWorkerJob`, updating job status (`completed` / `failed`).
+*Secret-Protected in Production.* Reclaims stale `processing` locks (>90s), claims the next due job (`nextRunAt <= NOW()`) from `worker_jobs` using `FOR UPDATE SKIP LOCKED`, and runs `processWorkerJob` with a 45s timeout guard. First failure reschedules at `+15s`; subsequent failures requeue at the back of the pending queue.
 - **Headers:** `x-worker-secret: <WORKER_SECRET>` (required in production; falls back cleanly in local development when `WORKER_SECRET` is unset).
 - **Responses:**
   - `200`: `{ "processed": true, "jobId": "...", "jobType": "..." }` or `{ "processed": false, "reason": "queue_empty" }`
   - `403`: `{ "error": "Forbidden" }`
+
+#### `POST /api/workers/retry`
+*Protected + ECDSA Signed.* Triggers immediate bounded processing for failed/pending `worker_jobs` scoped to the authenticated workspace or project (`{ jobId?, projectId? }`), validating ownership and resetting retry timers safely.
 
 ---
 
@@ -385,6 +407,7 @@ Copy `.env.example` to `.env` and fill in your values:
 | `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL` | Yes | `/dashboard` |
 | `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | Yes | `/dashboard` |
 | `DEMO_SESSION_SECRET` | **Yes** | Random 32+ char secret for HMAC signing `briefready_demo` cookies |
+| `INTEGRITY_SECRET` | **Yes (Prod)** | Dedicated 32+ byte secret for HMAC-SHA256 DB integrity seals (`brief_versions`, `project_documents`, `clarification_links`) |
 | `WORKER_SECRET` | **Yes (Prod)** | Shared secret validated via `x-worker-secret` on `POST /api/workers/process` |
 | `GEMINI_API_KEY` | Recommended | Google Gemini API key (falls back to OpenRouter / rules if omitted) |
 | `GEMINI_MODEL` | Optional | Override default Gemini model (`gemini-3.1-flash-lite-preview`) |
@@ -485,9 +508,9 @@ src/
 
 ## Deployment Notes
 
-1. **Vercel Environment Variables:** Add all production keys from `.env.example` in Vercel Project Settings (`DATABASE_URL`, production `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY`, `DEMO_SESSION_SECRET`, `WORKER_SECRET`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`).
+1. **Vercel Environment Variables:** Add all production keys from `.env.example` in Vercel Project Settings (`DATABASE_URL`, production `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY`, `DEMO_SESSION_SECRET`, `INTEGRITY_SECRET`, `WORKER_SECRET`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`).
 2. **Clerk Production Frontend API Proxy:** `src/proxy.ts` includes `'/__clerk(.*)'` in the middleware matcher so production Clerk proxy paths resolve properly alongside Google OAuth callbacks.
-3. **Database Migrations:** Run `npm run db:push` against your production Neon database before live traffic.
+3. **Database Migrations & Integrity Backfill:** Run `npm run db:push` (or apply `src/db/migrations/0001_security_hardening.sql`) and backfill existing unsealed rows with `backfillRecordIntegritySeals()` (`src/lib/security/backfill-integrity.ts`) before serving production traffic.
 
 ---
 

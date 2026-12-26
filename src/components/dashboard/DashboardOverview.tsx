@@ -16,11 +16,13 @@ import {
   MessageSquare,
   Pencil,
   Plus,
+  ShieldCheck,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { SpotlightCard } from '@/components/SpotlightCard';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
+import { SecurityKeyModal } from '@/components/security/SecurityKeyModal';
 import { signedFetch } from '@/lib/security/signed-fetch';
 
 export interface DashboardProjectSummary {
@@ -207,6 +209,7 @@ export function DashboardOverview({
   renderedAtIso,
 }: DashboardOverviewProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'all' | 'ready' | 'waiting'>(
     'all',
   );
@@ -360,6 +363,15 @@ export function DashboardOverview({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSecurityModalOpen(true)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-4 py-2.5 text-[14px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+            >
+              <ShieldCheck className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+              <span>Security Keys</span>
+            </button>
+
             <Link
               href="/projects"
               className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-5 py-2.5 text-[14px] font-medium transition hover:border-indigo-500/40"
@@ -990,6 +1002,13 @@ export function DashboardOverview({
           open
           onClose={() => setModalOpen(false)}
           onBatchComplete={(msg) => setBatchNotice(msg)}
+        />
+      )}
+
+      {securityModalOpen && (
+        <SecurityKeyModal
+          open
+          onClose={() => setSecurityModalOpen(false)}
         />
       )}
     </div>
