@@ -13,6 +13,8 @@ const isProtectedApi = createRouteMatcher([
   '/api/projects(.*)',
   '/api/tasks(.*)',
   '/api/notes(.*)',
+  '/api/security(.*)',
+  '/api/workers/retry',
 ]);
 
 async function hasValidDemoCookie(req: NextRequest): Promise<boolean> {

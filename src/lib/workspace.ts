@@ -1,4 +1,4 @@
-import { auth, currentUser } from '@clerk/nextjs/server';
+import { auth, clerkClient, currentUser } from '@clerk/nextjs/server';
 import { and, eq, gt } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { getDb, isDatabaseConfigured } from '@/db';
@@ -10,6 +10,28 @@ import { newId } from '@/lib/ids';
 export interface WorkspaceContext {
   workspace: Workspace;
   mode: 'clerk' | 'demo';
+  userId: string | null;
+  sessionId: string;
+  actorScope: string;
+  sessionCreatedAtMs: number | null;
+}
+
+/**
+ * Fetches authoritative Clerk Session creation time when verifying whether a
+ * user re-authenticated after a browser signing key revocation.
+ */
+export async function resolveClerkSessionCreatedAtMs(
+  sessionId: string,
+): Promise<number | null> {
+  if (!hasClerkServerConfig() || !sessionId) return null;
+  try {
+    const client = await clerkClient();
+    const session = await client.sessions.getSession(sessionId);
+    return typeof session.createdAt === 'number' ? session.createdAt : null;
+  } catch (error) {
+    console.error('Failed to inspect Clerk session creation timestamp:', error);
+    return null;
+  }
 }
 
 /**
@@ -25,9 +47,12 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
   const db = getDb();
 
   if (hasClerkServerConfig()) {
-    const { userId } = await auth();
+    const { userId, sessionId } = await auth();
 
     if (userId) {
+      const resolvedSessionId = sessionId ?? `clerk-sess:${userId}`;
+      const actorScope = `clerk:${userId}`;
+
       const [existing] = await db
         .select()
         .from(workspaces)
@@ -35,7 +60,14 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
         .limit(1);
 
       if (existing) {
-        return { workspace: existing, mode: 'clerk' };
+        return {
+          workspace: existing,
+          mode: 'clerk',
+          userId,
+          sessionId: resolvedSessionId,
+          actorScope,
+          sessionCreatedAtMs: null,
+        };
       }
 
       const clerkProfile = await currentUser();
@@ -72,7 +104,14 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
         })
         .returning();
 
-      return { workspace: created, mode: 'clerk' };
+      return {
+        workspace: created,
+        mode: 'clerk',
+        userId,
+        sessionId: resolvedSessionId,
+        actorScope,
+        sessionCreatedAtMs: null,
+      };
     }
   }
 
@@ -100,5 +139,12 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
     return null;
   }
 
-  return { workspace: demoWorkspace, mode: 'demo' };
+  return {
+    workspace: demoWorkspace,
+    mode: 'demo',
+    userId: null,
+    sessionId: verifiedDemo.demoSessionId,
+    actorScope: `demo:${verifiedDemo.demoSessionId}`,
+    sessionCreatedAtMs: demoWorkspace.createdAt.getTime(),
+  };
 }
