@@ -74,19 +74,18 @@ const WORKFLOW_STEPS: WorkflowStep[] = [
   },
 ];
 
-export function TestWorkflowSection() {
+export function LandingWorkflowSection() {
   const [activeIndex, setActiveIndex] = useState(1);
   const activeStep = WORKFLOW_STEPS[activeIndex] ?? WORKFLOW_STEPS[0];
 
   return (
     <>
-      {/* Verifiable Product Safeguards Strip */}
       <section
         aria-label="Core brief safeguards"
         className="border-y border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-8 sm:px-6 lg:px-8"
       >
         <div className="mx-auto flex max-w-[1280px] flex-col items-start justify-between gap-5 md:flex-row md:items-center">
-          <p className="test-font-mono text-[13px] font-medium text-[var(--t-text-secondary)]">
+          <p className="home-font-mono text-[13px] font-medium text-[var(--t-text-secondary)]">
             Built for scope clarity before commitment
           </p>
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-[14.5px] font-medium text-[var(--t-text-secondary)]">
@@ -110,7 +109,6 @@ export function TestWorkflowSection() {
         </div>
       </section>
 
-      {/* 5-Step Interactive Workflow Pipeline */}
       <section
         id="workflow"
         className="scroll-mt-28 px-4 py-20 sm:px-6 md:py-24 lg:px-8"
@@ -118,10 +116,10 @@ export function TestWorkflowSection() {
         <div className="mx-auto flex max-w-[1280px] flex-col gap-10">
           <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
             <div className="flex max-w-2xl flex-col gap-3">
-              <span className="test-font-mono text-[13px] font-medium text-[var(--t-accent)]">
+              <span className="home-font-mono text-[13px] font-medium text-[var(--t-accent)]">
                 BriefReady workflow
               </span>
-              <h2 className="test-font-display text-[clamp(1.75rem,1.35rem+1.6vw,2.5rem)] leading-[1.12] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] text-balance">
+              <h2 className="home-font-display text-[clamp(1.75rem,1.35rem+1.6vw,2.5rem)] leading-[1.12] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] text-balance">
                 From messy client message to clear execution
               </h2>
             </div>
@@ -155,7 +153,7 @@ export function TestWorkflowSection() {
                     }`}
                   >
                     <span
-                      className={`test-font-mono text-[13.5px] tabular-nums ${
+                      className={`home-font-mono text-[13.5px] tabular-nums ${
                         isActive
                           ? 'font-medium text-[var(--t-accent)]'
                           : 'text-[var(--t-text-muted)]'
@@ -163,7 +161,7 @@ export function TestWorkflowSection() {
                     >
                       {step.num}
                     </span>
-                    <h3 className="test-font-display text-[17.5px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)]">
+                    <h3 className="home-font-display text-[17.5px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)]">
                       {step.title}
                     </h3>
                     <p className="text-[14.5px] leading-[1.55] text-[var(--t-text-secondary)]">
@@ -192,7 +190,7 @@ export function TestWorkflowSection() {
                   )}
                 </span>
                 <div className="flex flex-col sm:flex-row sm:items-center sm:gap-2.5">
-                  <span className="test-font-mono text-[12.5px] font-medium text-[var(--t-text-strong)]">
+                  <span className="home-font-mono text-[12.5px] font-medium text-[var(--t-text-strong)]">
                     Step {activeStep.num} &middot; {activeStep.detailLabel}:
                   </span>
                   <span className="text-[14.5px] text-[var(--t-text-secondary)]">
@@ -200,7 +198,7 @@ export function TestWorkflowSection() {
                   </span>
                 </div>
               </div>
-              <span className="test-font-mono text-[12.5px] text-[var(--t-text-muted)] tabular-nums">
+              <span className="home-font-mono text-[12.5px] text-[var(--t-text-muted)] tabular-nums">
                 Click any stage to inspect
               </span>
             </div>

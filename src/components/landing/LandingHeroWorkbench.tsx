@@ -20,15 +20,15 @@ import {
   type KeyboardEvent,
 } from 'react';
 import {
-  TestDemoStartButton,
-  TestHeroAuthCta,
-} from '@/components/test/TestActionButtons';
+  LandingDemoStartButton,
+  LandingHeroAuthCta,
+} from '@/components/landing/LandingActionButtons';
 import {
   buildRuleOnlyAnalysis,
   scanMessageSignals,
 } from '@/lib/analyzer/rules';
 
-interface TestHeroAndWorkbenchProps {
+interface LandingHeroWorkbenchProps {
   clerkEnabled: boolean;
 }
 
@@ -317,9 +317,9 @@ function HighlightedRawText({
   );
 }
 
-export function TestHeroAndWorkbench({
+export function LandingHeroWorkbench({
   clerkEnabled,
-}: TestHeroAndWorkbenchProps) {
+}: LandingHeroWorkbenchProps) {
   const [selectedKey, setSelectedKey] = useState<SampleKey>('ecom');
   const [briefStage, setBriefStage] = useState<BriefStage>('v1');
   const [customText, setCustomText] = useState(DEFAULT_CUSTOM_MESSAGE);
@@ -398,8 +398,12 @@ export function TestHeroAndWorkbench({
   }, [customText]);
 
   const presetMatch = PRESET_SAMPLES.find((s) => s.key === selectedKey);
-  const activeData = selectedKey === 'custom' ? customAnalysis : (presetMatch ?? PRESET_SAMPLES[0]);
-  const isResolvedPreview = selectedKey !== 'custom' && briefStage === 'v2' && presetMatch;
+  const activeData =
+    selectedKey === 'custom'
+      ? customAnalysis
+      : (presetMatch ?? PRESET_SAMPLES[0]);
+  const isResolvedPreview =
+    selectedKey !== 'custom' && briefStage === 'v2' && presetMatch;
 
   const tabOptions: Array<{ key: SampleKey; label: string }> = [
     ...PRESET_SAMPLES.map((s) => ({ key: s.key, label: s.tabLabel })),
@@ -453,12 +457,11 @@ export function TestHeroAndWorkbench({
       className="px-4 pt-12 pb-16 sm:px-6 md:pt-20 md:pb-24 lg:px-8"
     >
       <div className="mx-auto flex max-w-[1280px] flex-col gap-12 md:gap-14">
-        {/* Centered Editorial Hero */}
-        <div className="test-enter mx-auto flex max-w-4xl flex-col items-center gap-6 text-center">
+        <div className="home-enter mx-auto flex max-w-4xl flex-col items-center gap-6 text-center">
           <h1
             id="main-content"
             tabIndex={-1}
-            className="test-font-display text-[clamp(2.35rem,1.7rem+2.8vw,4rem)] leading-[1.06] font-semibold tracking-[-0.03em] text-[var(--t-text-strong)] text-balance focus:outline-none"
+            className="home-font-display text-[clamp(2.35rem,1.7rem+2.8vw,4rem)] leading-[1.06] font-semibold tracking-[-0.03em] text-[var(--t-text-strong)] text-balance focus:outline-none"
           >
             Turn vague client messages into clear project briefs
           </h1>
@@ -471,8 +474,8 @@ export function TestHeroAndWorkbench({
 
           <div className="flex flex-col items-center gap-3.5 pt-1">
             <div className="flex flex-wrap items-center justify-center gap-3.5">
-              <TestHeroAuthCta clerkEnabled={clerkEnabled} />
-              <TestDemoStartButton label="Try the demo" variant="secondary" />
+              <LandingHeroAuthCta clerkEnabled={clerkEnabled} />
+              <LandingDemoStartButton label="Try the demo" variant="secondary" />
             </div>
             <p className="text-[13.5px] text-[var(--t-text-muted)]">
               Launches an isolated sandbox with 3 sample client briefs &mdash; no
@@ -481,12 +484,10 @@ export function TestHeroAndWorkbench({
           </div>
         </div>
 
-        {/* Full-Width Interactive Product Workbench */}
         <div
           id="workbench"
           className="scroll-mt-28 overflow-hidden rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] shadow-[var(--t-shadow-card)]"
         >
-          {/* Workbench Header Bar */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-5 py-4 sm:px-6">
             <div className="flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-2.5 py-1 text-[12.5px] font-medium text-[var(--t-text-secondary)]">
@@ -505,7 +506,7 @@ export function TestHeroAndWorkbench({
             <div className="flex flex-wrap items-center gap-4">
               <span
                 aria-label="Live world clocks"
-                className="test-font-mono hidden text-[12.5px] text-[var(--t-text-muted)] tabular-nums sm:inline"
+                className="home-font-mono hidden text-[12.5px] text-[var(--t-text-muted)] tabular-nums sm:inline"
               >
                 SFO {clocks.sfo} &middot; LON {clocks.lon} &middot; BLR{' '}
                 {clocks.blr}
@@ -545,17 +546,15 @@ export function TestHeroAndWorkbench({
             </div>
           </div>
 
-          {/* Workbench Split Panes */}
           <div
             role="tabpanel"
             aria-labelledby={`wb-tab-${selectedKey}`}
             className="grid grid-cols-1 divide-y divide-[var(--t-hairline)] lg:grid-cols-12 lg:divide-x lg:divide-y-0"
           >
-            {/* Left Pane: Raw Client Input + Interactive Quote Highlighting */}
             <div className="flex flex-col justify-between gap-6 bg-[var(--t-surface-card)] p-6 sm:p-8 lg:col-span-5">
               <div className="flex flex-col gap-5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="test-font-mono text-[12.5px] font-medium text-[var(--t-text-secondary)]">
+                  <span className="home-font-mono text-[12.5px] font-medium text-[var(--t-text-secondary)]">
                     01 &middot; Raw client message
                   </span>
                   {selectedKey === 'custom' ? (
@@ -572,7 +571,7 @@ export function TestHeroAndWorkbench({
                       <span>Reset sample</span>
                     </button>
                   ) : (
-                    <span className="test-font-mono text-[12px] text-[var(--t-text-muted)]">
+                    <span className="home-font-mono text-[12px] text-[var(--t-text-muted)]">
                       Trace verbatim quotes
                     </span>
                   )}
@@ -672,7 +671,7 @@ export function TestHeroAndWorkbench({
                                     : ''}
                                 </span>
                               </span>
-                              <span className="test-font-mono shrink-0 text-[12px] text-[var(--t-text-muted)]">
+                              <span className="home-font-mono shrink-0 text-[12px] text-[var(--t-text-muted)]">
                                 {finding.quote ? 'Quoted' : 'Unstated'}
                               </span>
                             </button>
@@ -698,17 +697,16 @@ export function TestHeroAndWorkbench({
                         } detected`}
                   </span>
                 </div>
-                <span className="test-font-mono text-[12.5px] text-[var(--t-accent)]">
+                <span className="home-font-mono text-[12.5px] text-[var(--t-accent)]">
                   {isResolvedPreview ? 'Version v2' : 'Quote-verified'}
                 </span>
               </div>
             </div>
 
-            {/* Right Pane: Structured Brief Output + v1 / v2 Reply Resolution Simulator */}
             <div className="flex flex-col justify-between gap-6 bg-[var(--t-surface-card)] p-6 sm:p-8 lg:col-span-7">
               <div className="flex flex-col gap-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="test-font-mono text-[12.5px] font-medium text-[var(--t-text-secondary)]">
+                  <span className="home-font-mono text-[12.5px] font-medium text-[var(--t-text-secondary)]">
                     02 &middot; Structured project analysis
                   </span>
 
@@ -753,7 +751,7 @@ export function TestHeroAndWorkbench({
 
                     <span
                       role="status"
-                      className={`test-font-mono inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px] font-medium tabular-nums ${riskBadgeStyle}`}
+                      className={`home-font-mono inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12.5px] font-medium tabular-nums ${riskBadgeStyle}`}
                     >
                       {isResolvedPreview ? (
                         <CheckCircle2
@@ -777,7 +775,6 @@ export function TestHeroAndWorkbench({
                   </div>
                 </div>
 
-                {/* Extracted Specs Grid */}
                 <div className="grid grid-cols-2 gap-4 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-5 sm:grid-cols-4">
                   <div className="flex flex-col gap-1">
                     <span className="text-[13px] text-[var(--t-text-muted)]">
@@ -791,8 +788,10 @@ export function TestHeroAndWorkbench({
                     <span className="text-[13px] text-[var(--t-text-muted)]">
                       Budget
                     </span>
-                    <span className="test-font-mono text-[15px] font-medium text-[var(--t-text-strong)] tabular-nums">
-                      {isResolvedPreview ? presetMatch.v2Budget : activeData.budget}
+                    <span className="home-font-mono text-[15px] font-medium text-[var(--t-text-strong)] tabular-nums">
+                      {isResolvedPreview
+                        ? presetMatch.v2Budget
+                        : activeData.budget}
                     </span>
                   </div>
                   <div className="flex flex-col gap-1">
@@ -810,7 +809,7 @@ export function TestHeroAndWorkbench({
                       Clarity
                     </span>
                     <span
-                      className={`test-font-mono text-[16px] font-medium tabular-nums ${
+                      className={`home-font-mono text-[16px] font-medium tabular-nums ${
                         isResolvedPreview
                           ? 'text-[var(--t-success)]'
                           : 'text-[var(--t-accent)]'
@@ -821,14 +820,13 @@ export function TestHeroAndWorkbench({
                   </div>
                 </div>
 
-                {/* Clarifying Questions (v1) OR Unblocked Tasks (v2) */}
                 {isResolvedPreview ? (
                   <div className="flex flex-col gap-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[14.5px] font-medium text-[var(--t-text-strong)]">
                         Unblocked kickoff tasks (auto-updated from client reply)
                       </span>
-                      <span className="test-font-mono text-[12px] text-[var(--t-success)]">
+                      <span className="home-font-mono text-[12px] text-[var(--t-success)]">
                         Ready to start
                       </span>
                     </div>

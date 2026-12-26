@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
-import { HeroBento } from '@/components/landing/HeroBento';
-import { PricingSection } from '@/components/landing/PricingSection';
-import { WhoNeedsAndChecklistSection } from '@/components/landing/WhoNeedsAndChecklistSection';
+import { LandingHeroWorkbench } from '@/components/landing/LandingHeroWorkbench';
+import { LandingPricingSection } from '@/components/landing/LandingPricingSection';
+import { LandingWhoNeedsSection } from '@/components/landing/LandingWhoNeedsSection';
+import { LandingWorkflowSection } from '@/components/landing/LandingWorkflowSection';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
 
 export const metadata: Metadata = {
@@ -48,22 +49,25 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen p-3 sm:p-5 lg:p-6">
+    <div className="home-page-shell flex min-h-screen flex-col">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
 
-      <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-5">
-        <SiteHeader clerkEnabled={clerkEnabled} activeRoute="home" />
+      <SiteHeader clerkEnabled={clerkEnabled} activeRoute="home" />
 
-        <main className="animate-fade-in space-y-4 sm:space-y-5">
-          <HeroBento clerkEnabled={clerkEnabled} />
-          <WhoNeedsAndChecklistSection />
-          <PricingSection />
-        </main>
+      <main className="flex-1">
+        <LandingHeroWorkbench clerkEnabled={clerkEnabled} />
+        <LandingWorkflowSection />
+        <LandingWhoNeedsSection />
+        <LandingPricingSection />
+      </main>
 
-        <SiteFooter />
+      <div className="border-t border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-8 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-[1280px]">
+          <SiteFooter />
+        </div>
       </div>
     </div>
   );

@@ -121,7 +121,7 @@ const CRAFT_PROFILES: CraftProfile[] = [
   },
 ];
 
-export function TestAudienceAndChecklist() {
+export function LandingWhoNeedsSection() {
   const [selectedCraft, setSelectedCraft] = useState<CraftKey>('designers');
   const [checklistsByCraft, setChecklistsByCraft] = useState<
     Record<CraftKey, ChecklistItem[]>
@@ -191,13 +191,12 @@ export function TestAudienceAndChecklist() {
       className="scroll-mt-28 border-t border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-20 sm:px-6 md:py-24 lg:px-8"
     >
       <div className="mx-auto flex max-w-[1280px] flex-col gap-10">
-        {/* Section Header */}
         <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div className="flex max-w-2xl flex-col gap-3">
-            <span className="test-font-mono text-[13px] font-medium text-[var(--t-accent)]">
+            <span className="home-font-mono text-[13px] font-medium text-[var(--t-accent)]">
               Who needs BriefReady
             </span>
-            <h2 className="test-font-display text-[clamp(1.75rem,1.35rem+1.6vw,2.5rem)] leading-[1.12] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] text-balance">
+            <h2 className="home-font-display text-[clamp(1.75rem,1.35rem+1.6vw,2.5rem)] leading-[1.12] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] text-balance">
               See where BriefReady fits in your stack
             </h2>
           </div>
@@ -207,12 +206,10 @@ export function TestAudienceAndChecklist() {
           </p>
         </div>
 
-        {/* 4 / 8 Asymmetric Stage: Left Role & Stack Rail | Right Scope Gate Sheet */}
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-          {/* Left 4 Cols: Numbered Role & Stack Index Rail */}
           <div className="overflow-hidden rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] shadow-[var(--t-shadow-card)] lg:col-span-4">
             <div className="border-b border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-5 py-3.5">
-              <span className="test-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+              <span className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
                 Select your discipline
               </span>
             </div>
@@ -251,7 +248,7 @@ export function TestAudienceAndChecklist() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`test-font-mono text-[12px] tabular-nums ${
+                            className={`home-font-mono text-[12px] tabular-nums ${
                               isActive
                                 ? 'font-medium text-[var(--t-accent)]'
                                 : 'text-[var(--t-text-muted)]'
@@ -259,7 +256,7 @@ export function TestAudienceAndChecklist() {
                           >
                             {item.num}
                           </span>
-                          <span className="test-font-display truncate text-[17px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)]">
+                          <span className="home-font-display truncate text-[17px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)]">
                             {item.title}
                           </span>
                         </div>
@@ -284,12 +281,10 @@ export function TestAudienceAndChecklist() {
             </div>
           </div>
 
-          {/* Right 8 Cols: Wide Scope Gate Specification Sheet */}
           <div
             id="checklist"
             className="scroll-mt-28 overflow-hidden rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] shadow-[var(--t-shadow-card)] lg:col-span-8"
           >
-            {/* 1. Sheet Header & Readiness Bar */}
             <div className="flex flex-col gap-5 border-b border-[var(--t-hairline)] p-6 sm:p-8">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="flex items-start gap-3.5">
@@ -302,11 +297,11 @@ export function TestAudienceAndChecklist() {
                   </span>
                   <div className="flex flex-col gap-1">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <h3 className="test-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] sm:text-[24px]">
+                      <h3 className="home-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] sm:text-[24px]">
                         {activeProfile.title}
                       </h3>
                       <span
-                        className={`test-font-mono rounded-md px-2.5 py-0.5 text-[12px] font-medium ${
+                        className={`home-font-mono rounded-md px-2.5 py-0.5 text-[12px] font-medium ${
                           allDone
                             ? 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]'
                             : 'bg-[var(--t-surface-low)] text-[var(--t-text-secondary)]'
@@ -321,13 +316,12 @@ export function TestAudienceAndChecklist() {
                   </div>
                 </div>
 
-                {/* Controls + Numeric Readiness Figure */}
                 <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                   <div className="flex items-baseline gap-2 pr-1">
-                    <span className="test-font-display text-[28px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
+                    <span className="home-font-display text-[28px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
                       {pct}%
                     </span>
-                    <span className="test-font-mono text-[12.5px] text-[var(--t-text-muted)] tabular-nums">
+                    <span className="home-font-mono text-[12.5px] text-[var(--t-text-muted)] tabular-nums">
                       {doneCount}/{currentList.length}
                     </span>
                   </div>
@@ -380,10 +374,9 @@ export function TestAudienceAndChecklist() {
               </div>
             </div>
 
-            {/* 2. Stack Fit Strip: Workflow Placement + Best Fit / Skip Check */}
             <div className="border-b border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-6 py-5 sm:px-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="test-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+                <span className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
                   Where BriefReady sits
                 </span>
 
@@ -404,7 +397,7 @@ export function TestAudienceAndChecklist() {
                     strokeWidth={1.5}
                     aria-hidden="true"
                   />
-                  <span className="rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-3 py-1 text-[var(--t-text-strong)] font-medium">
+                  <span className="rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-3 py-1 font-medium text-[var(--t-text-strong)]">
                     {activeProfile.stackHandoff}
                   </span>
                 </div>
@@ -441,7 +434,6 @@ export function TestAudienceAndChecklist() {
               </div>
             </div>
 
-            {/* 3. Hairline-Separated Interactive Checklist (No Scroll Trap) */}
             <div className="px-6 py-2 sm:px-8">
               {currentList.length === 0 ? (
                 <p className="py-8 text-center text-[14.5px] text-[var(--t-text-muted)]">
@@ -473,7 +465,7 @@ export function TestAudienceAndChecklist() {
                                 ),
                               }))
                             }
-                            className="test-checkbox"
+                            className="home-checkbox"
                           />
                           <span
                             className={`min-w-0 flex-1 break-words text-[15.5px] leading-[1.45] transition-colors duration-150 ${
@@ -488,7 +480,7 @@ export function TestAudienceAndChecklist() {
 
                         <div className="flex shrink-0 items-center gap-2.5">
                           <span
-                            className={`test-font-mono hidden text-[11.5px] sm:inline ${
+                            className={`home-font-mono hidden text-[11.5px] sm:inline ${
                               item.done
                                 ? 'text-[var(--t-success)]'
                                 : 'text-[var(--t-text-muted)]'
@@ -524,7 +516,6 @@ export function TestAudienceAndChecklist() {
               )}
             </div>
 
-            {/* 4. Quick Suggestions & Custom Requirement Input */}
             <div className="flex flex-col gap-3 border-t border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-6 py-5 sm:px-8">
               {availableSuggestions.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">

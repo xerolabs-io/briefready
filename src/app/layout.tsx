@@ -1,6 +1,12 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata, Viewport } from 'next';
-import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
+import {
+  Geist,
+  JetBrains_Mono,
+  Plus_Jakarta_Sans,
+  Space_Grotesk,
+  Space_Mono,
+} from 'next/font/google';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
 import { getSiteUrl } from '@/lib/site-url';
 import './globals.css';
@@ -15,6 +21,24 @@ const jetbrainsMono = JetBrains_Mono({
   variable: '--font-jetbrains',
   subsets: ['latin'],
   weight: ['400', '500', '600'],
+});
+
+const spaceGrotesk = Space_Grotesk({
+  variable: '--font-display',
+  subsets: ['latin'],
+  weight: ['500', '600'],
+});
+
+const geist = Geist({
+  variable: '--font-geist',
+  subsets: ['latin'],
+  weight: ['400', '500', '600'],
+});
+
+const spaceMono = Space_Mono({
+  variable: '--font-space-mono',
+  subsets: ['latin'],
+  weight: ['400'],
 });
 
 const siteUrl = getSiteUrl();
@@ -76,7 +100,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${plusJakarta.variable} ${jetbrainsMono.variable} h-full scroll-smooth antialiased`}
+      className={`${plusJakarta.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable} ${geist.variable} ${spaceMono.variable} h-full scroll-smooth antialiased`}
     >
       <body className="min-h-screen font-sans antialiased">
         {clerkEnabled ? <ClerkProvider>{children}</ClerkProvider> : children}

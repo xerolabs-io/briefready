@@ -66,14 +66,14 @@ function NavbarUserPill({
         rootBox: mobile ? 'w-full' : 'flex items-center',
         userButtonTrigger: mobile
           ? 'w-full justify-start rounded-xl px-4 py-2.5 text-[14.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-subtle)] shadow-none focus:shadow-none cursor-pointer'
-          : 'rounded-full px-3.5 py-2 text-[14px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-white/70 dark:hover:bg-[#1f2130]/70 transition-all shadow-none focus:shadow-none cursor-pointer',
+          : 'rounded-full px-3.5 py-2 text-[14px] font-medium text-[var(--text-muted)] hover:text-[var(--text-main)] hover:bg-[var(--bg-card)] transition-colors shadow-none focus:shadow-none cursor-pointer',
         userButtonBox: 'flex-row-reverse items-center gap-2',
         userButtonAvatarBox:
           'h-5 w-5 rounded-full ring-1 ring-[var(--border-subtle)]',
         userButtonOuterIdentifier:
           'text-[14px] font-medium tracking-normal text-inherit leading-none max-w-[140px] truncate',
         userButtonPopoverCard:
-          '!mt-4 rounded-[22px] border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-main)] shadow-xl',
+          '!mt-4 rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-main)] shadow-xl',
         userButtonPopoverActionButton:
           'text-[13.5px] text-[var(--text-main)] hover:bg-[var(--bg-subtle)]',
         userButtonPopoverActionButtonText: 'text-[var(--text-main)]',
@@ -98,11 +98,11 @@ function NavbarUserPill({
       className={
         mobile
           ? 'flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[14.5px] font-medium text-muted'
-          : 'flex items-center gap-2 rounded-full px-3.5 py-2 text-[14px] font-medium text-muted'
+          : 'flex items-center gap-2 rounded-full px-3.5 py-1.5 text-[14px] font-medium text-muted'
       }
     >
       <span className="flex h-5 w-5 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-indigo-500/15 text-indigo-500">
-        <User className="h-3 w-3" aria-hidden="true" />
+        <User className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
       </span>
       <span>Demo User</span>
     </div>
@@ -147,7 +147,8 @@ function HeaderMarkup({
       const triggerY = window.scrollY + 180;
 
       if (pricingEl) {
-        const pricingTop = pricingEl.getBoundingClientRect().top + window.scrollY;
+        const pricingTop =
+          pricingEl.getBoundingClientRect().top + window.scrollY;
         if (triggerY >= pricingTop) {
           setActiveHomeSection('pricing');
           return;
@@ -262,156 +263,208 @@ function HeaderMarkup({
   ];
 
   const navLinks = isSignedIn ? signedInLinks : signedOutLinks;
+  const isFullBleedHome = activeRoute === 'home';
 
   return (
-    <div className="sticky top-0 z-40 -mt-3 pt-3">
+    <div
+      className={
+        isFullBleedHome
+          ? 'sticky top-0 z-40 px-4 pt-3 sm:px-6 lg:px-8'
+          : 'sticky top-0 z-40 -mt-3 pt-3'
+      }
+    >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-x-3 top-0 -z-10 h-10 sm:-inset-x-4"
+        className={`pointer-events-none absolute top-0 -z-10 h-12 ${
+          isFullBleedHome ? 'inset-x-0' : '-inset-x-3 sm:-inset-x-4'
+        }`}
         style={{
           background:
-            'linear-gradient(to bottom, var(--bg-canvas) 0%, var(--bg-canvas) 58%, transparent 100%)',
+            'linear-gradient(to bottom, var(--bg-canvas) 0%, var(--bg-canvas) 60%, transparent 100%)',
         }}
       />
-      <header className="bento-card relative flex items-center justify-between gap-4 rounded-[24px] px-5 py-3.5 shadow-sm sm:px-7">
-        <Link
-          href={isSignedIn ? '/dashboard' : '/'}
-          className="group flex shrink-0 items-center gap-3"
-        >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#111116] text-white transition-transform duration-300 group-hover:rotate-45 dark:bg-white dark:text-[#0b0b0f]">
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
+
+      <div className={isFullBleedHome ? 'mx-auto max-w-[1280px]' : ''}>
+        <header className="site-header-card relative flex items-center justify-between gap-4 rounded-[22px] border border-[var(--border-subtle)] px-4 py-3 sm:px-6">
+          {isFullBleedHome && (
+            <a
+              href="#main-content"
+              className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:rounded-lg focus:bg-[var(--t-primary)] focus:px-4 focus:py-2 focus:text-[13.5px] focus:font-medium focus:text-[var(--t-on-primary)]"
             >
-              <circle cx="7.5" cy="7.5" r="3.5" />
-              <circle cx="16.5" cy="7.5" r="3.5" />
-              <circle cx="7.5" cy="16.5" r="3.5" />
-              <circle cx="16.5" cy="16.5" r="3.5" />
-              <rect x="8.5" y="10.5" width="7" height="3" rx="1.5" />
-              <rect x="10.5" y="8.5" width="3" height="7" rx="1.5" />
-            </svg>
-          </span>
-          <div className="text-left leading-tight">
-            <span className="block text-[17px] font-bold tracking-tight sm:text-[18px]">
-              BriefReady
-            </span>
-            <span className="hidden font-mono text-[10.5px] uppercase tracking-widest text-muted sm:block">
-              Clarify First
-            </span>
-          </div>
-        </Link>
-
-        <nav
-          aria-label="Primary"
-          className="bg-subtle hidden items-center gap-1.5 rounded-full border border-[var(--border-subtle)] p-1.5 md:flex"
-        >
-          {navLinks.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => handleNavClick(item.href)}
-                prefetch={
-                  item.href === '/dashboard' ||
-                  item.href === '/projects' ||
-                  item.href === '/tasks'
-                    ? false
-                    : undefined
-                }
-                aria-current={item.active ? 'page' : undefined}
-                className={`flex items-center gap-2 rounded-full px-4 py-2 text-[14px] font-medium transition-all ${
-                  item.active
-                    ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
-                    : 'text-muted hover:text-[var(--text-main)]'
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-
-          {isSignedIn && (
-            <NavbarUserPill
-              clerkEnabled={clerkEnabled}
-              isClerkSignedIn={isClerkSignedIn}
-            />
-          )}
-        </nav>
-
-        <div className="flex shrink-0 items-center gap-2.5">
-          <ThemeToggle />
-
-          {!isSignedIn && (
-            <Link
-              href="/sign-in"
-              className="hidden sm:inline-flex min-h-11 items-center gap-2 rounded-full bg-[#18181b] px-6 py-2.5 text-[14px] font-semibold text-white transition-all hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#0b0b0f]"
-            >
-              <span>Get started</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
+              Skip to content
+            </a>
           )}
 
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-            aria-expanded={mobileOpen}
-            aria-controls="mobile-nav-drawer"
-            className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-subtle)] md:hidden cursor-pointer"
+          <Link
+            href={isSignedIn ? '/dashboard' : '/'}
+            onClick={() => {
+              if (!isSignedIn) handleNavClick('/');
+            }}
+            className="group flex shrink-0 items-center gap-3 rounded-xl"
           >
-            {mobileOpen ? (
-              <X className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Menu className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-      </header>
-
-      {mobileOpen && (
-        <div
-          id="mobile-nav-drawer"
-          className="bento-card mt-3 flex flex-col gap-1.5 rounded-[22px] p-3 shadow-lg md:hidden"
-        >
-          {navLinks.map((item) => {
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => handleNavClick(item.href)}
-                className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[14.5px] font-medium ${
-                  item.active ? 'bg-subtle text-indigo-500' : 'text-muted'
-                }`}
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#091426] text-white transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:rotate-45 dark:bg-[#e6e9ec] dark:text-[#0b0f10]">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
               >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
+                <circle cx="7.5" cy="7.5" r="3.5" />
+                <circle cx="16.5" cy="7.5" r="3.5" />
+                <circle cx="7.5" cy="16.5" r="3.5" />
+                <circle cx="16.5" cy="16.5" r="3.5" />
+                <rect x="8.5" y="10.5" width="7" height="3" rx="1.5" />
+                <rect x="10.5" y="8.5" width="3" height="7" rx="1.5" />
+              </svg>
+            </span>
+            <div className="text-left leading-tight">
+              <span className="font-[family-name:var(--font-display)] block text-[18px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong,var(--text-main))]">
+                BriefReady
+              </span>
+              <span className="font-[family-name:var(--font-space-mono),var(--font-jetbrains)] hidden text-[11px] text-muted sm:block">
+                Clarify First
+              </span>
+            </div>
+          </Link>
 
-          {isSignedIn ? (
-            <NavbarUserPill
-              clerkEnabled={clerkEnabled}
-              isClerkSignedIn={isClerkSignedIn}
-              mobile
-            />
-          ) : (
-            <Link
-              href="/sign-in"
-              onClick={() => setMobileOpen(false)}
-              className="mt-1 inline-flex w-full items-center justify-center rounded-full bg-[#18181b] py-2.5 text-[14px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f]"
+          <nav
+            aria-label="Primary"
+            className="hidden items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-1.5 lg:flex"
+          >
+            {navLinks.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => handleNavClick(item.href)}
+                  prefetch={
+                    item.href === '/dashboard' ||
+                    item.href === '/projects' ||
+                    item.href === '/tasks'
+                      ? false
+                      : undefined
+                  }
+                  aria-current={item.active ? 'page' : undefined}
+                  className={`relative flex items-center gap-2 rounded-full border px-4 py-2 text-[14.5px] font-medium transition-colors duration-150 ${
+                    item.active
+                      ? 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--t-text-strong,var(--text-main))] shadow-xs'
+                      : 'border-transparent text-[var(--t-text-secondary,var(--text-muted))] hover:text-[var(--t-text-strong,var(--text-main))]'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      item.active ? 'text-[var(--nav-accent)]' : 'text-muted'
+                    }`}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+
+            {isSignedIn && (
+              <NavbarUserPill
+                clerkEnabled={clerkEnabled}
+                isClerkSignedIn={isClerkSignedIn}
+              />
+            )}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-2.5">
+            <div className="site-theme-toggle-slot">
+              <ThemeToggle />
+            </div>
+
+            {!isSignedIn && (
+              <Link
+                href="/sign-in"
+                className="hidden min-h-10 items-center gap-2 rounded-full bg-[#091426] px-5 py-2 text-[14.5px] font-medium text-white transition-colors duration-150 hover:bg-[#1e293b] active:scale-[0.98] dark:bg-[#e6e9ec] dark:text-[#0b0f10] dark:hover:bg-white sm:inline-flex"
+              >
+                <span>Get started</span>
+                <ArrowRight
+                  className="h-4 w-4"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen((prev) => !prev)}
+              aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-nav-drawer"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-main)] transition-colors duration-150 hover:opacity-85 lg:hidden"
             >
-              Get started
-            </Link>
-          )}
-        </div>
-      )}
+              {mobileOpen ? (
+                <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              ) : (
+                <Menu className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </header>
+
+        {mobileOpen && (
+          <div
+            id="mobile-nav-drawer"
+            className="site-header-card mt-3 flex flex-col gap-1.5 rounded-[20px] border border-[var(--border-subtle)] p-3 lg:hidden"
+          >
+            {navLinks.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => handleNavClick(item.href)}
+                  aria-current={item.active ? 'page' : undefined}
+                  className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-medium transition-colors duration-150 ${
+                    item.active
+                      ? 'border-l-2 border-[var(--nav-accent)] bg-[var(--bg-subtle)] text-[var(--t-text-strong,var(--text-main))]'
+                      : 'text-[var(--t-text-secondary,var(--text-muted))] hover:bg-[var(--bg-subtle)] hover:text-[var(--t-text-strong,var(--text-main))]'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
+                      item.active ? 'text-[var(--nav-accent)]' : 'text-muted'
+                    }`}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+
+            {isSignedIn ? (
+              <div className="mt-1 border-t border-[var(--border-subtle)] pt-2">
+                <NavbarUserPill
+                  clerkEnabled={clerkEnabled}
+                  isClerkSignedIn={isClerkSignedIn}
+                  mobile
+                />
+              </div>
+            ) : (
+              <Link
+                href="/sign-in"
+                onClick={() => setMobileOpen(false)}
+                className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#091426] px-5 py-2.5 text-[15px] font-medium text-white transition-colors duration-150 hover:bg-[#1e293b] dark:bg-[#e6e9ec] dark:text-[#0b0f10] dark:hover:bg-white"
+              >
+                <span>Get started</span>
+                <ArrowRight
+                  className="h-4 w-4"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </Link>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

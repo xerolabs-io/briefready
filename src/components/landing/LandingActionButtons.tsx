@@ -5,11 +5,11 @@ import { ArrowRight, Loader2, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
-interface TestHeroAuthCtaProps {
+interface LandingHeroAuthCtaProps {
   clerkEnabled: boolean;
 }
 
-export function TestHeroAuthCta({ clerkEnabled }: TestHeroAuthCtaProps) {
+export function LandingHeroAuthCta({ clerkEnabled }: LandingHeroAuthCtaProps) {
   const btnClass =
     'inline-flex min-h-12 items-center justify-center gap-2.5 rounded-xl bg-[var(--t-primary)] px-7 py-3 text-[15.5px] font-medium text-[var(--t-on-primary)] transition-colors duration-150 hover:bg-[var(--t-primary-hover)] active:scale-[0.98] cursor-pointer';
 
@@ -54,15 +54,15 @@ export function TestHeroAuthCta({ clerkEnabled }: TestHeroAuthCtaProps) {
   );
 }
 
-interface TestDemoStartButtonProps {
+interface LandingDemoStartButtonProps {
   label?: string;
   variant?: 'primary' | 'secondary';
 }
 
-export function TestDemoStartButton({
+export function LandingDemoStartButton({
   label = 'Try the demo',
   variant = 'secondary',
-}: TestDemoStartButtonProps) {
+}: LandingDemoStartButtonProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
