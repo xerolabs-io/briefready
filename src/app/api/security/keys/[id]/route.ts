@@ -33,12 +33,6 @@ export async function DELETE(
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rl = await checkRateLimit(
-      'workspace_write',
-      workspaceCtx.workspace.id,
-    );
-    if (!rl.allowed) return rateLimitExceededResponse(rl);
-
     const verified = await verifyEcdsaSignatureHeaders({
       method: request.method,
       url: request.url,
@@ -46,6 +40,12 @@ export async function DELETE(
       headers: request.headers,
       ctx: workspaceCtx,
     });
+
+    const rl = await checkRateLimit(
+      'workspace_write',
+      workspaceCtx.workspace.id,
+    );
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
 
     const { id } = await ctx.params;
     if (!uuidSchema.safeParse(id).success) {
@@ -104,7 +104,7 @@ export async function DELETE(
         ok: true,
         revokedKeyId: revoked.id,
         revokedCurrentKey: revoked.id === verified.keyId,
-        reauthRequired: true,
+        reauthRequired: revoked.id === verified.keyId,
       }),
       rl,
     );

@@ -41,6 +41,7 @@ import type {
   RoomProject,
 } from '@/components/project/types';
 import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
+import { isDocumentExportAllowed } from '@/lib/security/integrity-views';
 
 interface ProjectChatTabProps {
   project: RoomProject;
@@ -164,18 +165,22 @@ export function ProjectChatTab({
 
   function resolveDocIntegrityStatus(
     doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
-  ): 'verified' | 'tampered' | 'unsealed' | undefined {
+  ): 'verified' | 'tampered' | 'unsealed' {
     const matched = doc.docId
       ? documents.find((d) => d.id === doc.docId)
       : documents.find(
           (d) => d.title === doc.title && d.docType === doc.docType,
         );
-    return matched?.integrityStatus;
+    if (!matched) {
+      return doc.docId ? 'tampered' : 'unsealed';
+    }
+    return matched.integrityStatus ?? 'unsealed';
   }
 
-  const isPreviewTampered = previewDoc
-    ? resolveDocIntegrityStatus(previewDoc) === 'tampered'
-    : false;
+  const previewIntegrityStatus = previewDoc
+    ? resolveDocIntegrityStatus(previewDoc)
+    : undefined;
+  const isPreviewBlocked = !isDocumentExportAllowed(previewIntegrityStatus);
 
   useEffect(() => {
     return () => {
@@ -1033,16 +1038,22 @@ export function ProjectChatTab({
                 </div>
 
                 {/* Metadata Summary Box */}
-                {isPreviewTampered && (
-                  <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-[13px] text-rose-700 dark:text-rose-300">
+                {isPreviewBlocked && (
+                  <div
+                    className={`mt-5 flex items-start gap-2.5 rounded-2xl border p-3.5 text-[13px] ${
+                      previewIntegrityStatus === 'tampered'
+                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                        : 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                    }`}
+                  >
                     <AlertTriangle
                       className="mt-0.5 h-4 w-4 shrink-0"
                       aria-hidden="true"
                     />
                     <p>
-                      Integrity verification failed for the stored record of
-                      this document. PDF export is disabled until the
-                      document is regenerated or re-sealed.
+                      {previewIntegrityStatus === 'tampered'
+                        ? 'Integrity verification failed for the stored record of this document. PDF export is disabled until the document is regenerated or re-sealed.'
+                        : 'This document record lacks a verified integrity seal. Regenerate or backfill integrity seals before exporting to PDF.'}
                     </p>
                   </div>
                 )}
@@ -1130,9 +1141,9 @@ export function ProjectChatTab({
 
                 <button
                   type="button"
-                  disabled={isPreviewTampered}
+                  disabled={isPreviewBlocked}
                   onClick={() => {
-                    if (isPreviewTampered) return;
+                    if (isPreviewBlocked) return;
                     downloadProjectDocumentPdf({
                       docType: previewDoc.docType,
                       title: previewDoc.title,
@@ -1147,7 +1158,7 @@ export function ProjectChatTab({
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
                   <span>
-                    {isPreviewTampered ? 'Export Blocked' : 'Download PDF'}
+                    {isPreviewBlocked ? 'Export Blocked' : 'Download PDF'}
                   </span>
                 </button>
               </div>

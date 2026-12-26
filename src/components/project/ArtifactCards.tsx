@@ -15,6 +15,7 @@ import {
 import { useState } from 'react';
 import type { CopilotArtifact } from '@/components/project/types';
 import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
+import { isDocumentExportAllowed } from '@/lib/security/integrity-views';
 
 interface ArtifactCardProps {
   artifact: CopilotArtifact;
@@ -166,6 +167,8 @@ export function ArtifactCard({
 
   if (artifact.type === 'document_pdf') {
     const isTampered = integrityStatus === 'tampered';
+    const isUnsealed = integrityStatus === 'unsealed';
+    const isExportBlocked = !isDocumentExportAllowed(integrityStatus);
     const typeLabel =
       artifact.docType === 'agreement'
         ? 'Scope Agreement PDF'
@@ -188,6 +191,11 @@ export function ArtifactCard({
                 {isTampered && (
                   <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                     Tamper Detected &mdash; Export Blocked
+                  </span>
+                )}
+                {isUnsealed && (
+                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    Unsealed Record &mdash; Export Blocked
                   </span>
                 )}
               </div>
@@ -230,8 +238,9 @@ export function ArtifactCard({
 
             <button
               type="button"
-              disabled={isTampered}
-              onClick={() =>
+              disabled={isExportBlocked}
+              onClick={() => {
+                if (isExportBlocked) return;
                 downloadProjectDocumentPdf({
                   docType: artifact.docType,
                   title: artifact.title,
@@ -240,12 +249,12 @@ export function ArtifactCard({
                   clientName,
                   sections: artifact.sections,
                   disclaimer: artifact.disclaimer,
-                })
-              }
+                });
+              }}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-4 py-2 text-[12.5px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{isTampered ? 'Export Blocked' : 'Download PDF'}</span>
+              <span>{isExportBlocked ? 'Export Blocked' : 'Download PDF'}</span>
             </button>
           </div>
         </div>

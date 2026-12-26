@@ -54,15 +54,24 @@ export function isTransientError(error: unknown): boolean {
 
 /**
  * Executes an async operation with a hard AbortController timeout and throws a
- * typed TimeoutError if the deadline elapses before completion.
+ * typed TimeoutError if the deadline elapses before completion. Also honors an
+ * optional parent AbortSignal so outer deadlines cancel inner work immediately.
  */
 export async function withTimeout<T>(
   fn: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number,
   operation: string,
+  parentSignal?: AbortSignal,
 ): Promise<T> {
+  if (parentSignal?.aborted) {
+    throw parentSignal.reason instanceof Error
+      ? parentSignal.reason
+      : new TimeoutError(operation, timeoutMs);
+  }
+
   const controller = new AbortController();
   let timerId: ReturnType<typeof setTimeout> | undefined;
+  let onParentAbort: (() => void) | undefined;
 
   const timeoutPromise = new Promise<never>((_resolve, reject) => {
     timerId = setTimeout(() => {
@@ -70,6 +79,18 @@ export async function withTimeout<T>(
       controller.abort(err);
       reject(err);
     }, timeoutMs);
+
+    if (parentSignal) {
+      onParentAbort = () => {
+        const err =
+          parentSignal.reason instanceof Error
+            ? parentSignal.reason
+            : new TimeoutError(operation, timeoutMs);
+        controller.abort(err);
+        reject(err);
+      };
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
   });
 
   try {
@@ -78,6 +99,9 @@ export async function withTimeout<T>(
     if (timerId !== undefined) {
       clearTimeout(timerId);
     }
+    if (parentSignal && onParentAbort) {
+      parentSignal.removeEventListener('abort', onParentAbort);
+    }
   }
 }
 
@@ -85,11 +109,40 @@ export interface RetryOptions {
   maxAttempts: number;
   baseDelayMs: number;
   maxDelayMs: number;
+  signal?: AbortSignal;
   shouldRetry?: (error: unknown, attempt: number) => boolean;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error
+        ? signal.reason
+        : new TimeoutError('retry_backoff', ms),
+    );
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timerId);
+      reject(
+        signal?.reason instanceof Error
+          ? signal.reason
+          : new TimeoutError('retry_backoff', ms),
+      );
+    };
+    const timerId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
 }
 
 export async function withRetry<T>(
@@ -102,11 +155,21 @@ export async function withRetry<T>(
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= attemptsLimit; attempt += 1) {
+    if (opts.signal?.aborted) {
+      throw opts.signal.reason instanceof Error
+        ? opts.signal.reason
+        : new TimeoutError('retry_aborted', 0);
+    }
+
     try {
       return await fn(attempt);
     } catch (error) {
       lastError = error;
-      if (attempt >= attemptsLimit || !canRetry(error, attempt)) {
+      if (
+        opts.signal?.aborted ||
+        attempt >= attemptsLimit ||
+        !canRetry(error, attempt)
+      ) {
         throw error;
       }
 
@@ -115,7 +178,7 @@ export async function withRetry<T>(
         opts.baseDelayMs * Math.pow(2, attempt - 1),
       );
       const jitterFactor = 0.75 + Math.random() * 0.5;
-      await sleep(Math.max(1, Math.round(expDelay * jitterFactor)));
+      await sleep(Math.max(1, Math.round(expDelay * jitterFactor)), opts.signal);
     }
   }
 

@@ -27,6 +27,7 @@ import type {
   RoomVersion,
 } from '@/components/project/types';
 import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
+import { isDocumentExportAllowed } from '@/lib/security/integrity-views';
 
 interface ProjectBriefTabProps {
   project: RoomProject;
@@ -783,6 +784,10 @@ export function ProjectBriefTab({
               <ul className="mt-4 space-y-2.5">
                 {documents.map((doc) => {
                   const isTampered = doc.integrityStatus === 'tampered';
+                  const isUnsealed = doc.integrityStatus === 'unsealed';
+                  const isExportBlocked = !isDocumentExportAllowed(
+                    doc.integrityStatus,
+                  );
                   return (
                     <li
                       key={doc.id}
@@ -803,9 +808,9 @@ export function ProjectBriefTab({
                               Verified Seal
                             </span>
                           )}
-                          {doc.integrityStatus === 'unsealed' && (
+                          {isUnsealed && (
                             <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                              Unsealed Legacy Row
+                              Unsealed Record &mdash; Export Blocked
                             </span>
                           )}
                         </div>
@@ -820,8 +825,9 @@ export function ProjectBriefTab({
                       </div>
                       <button
                         type="button"
-                        disabled={isTampered}
-                        onClick={() =>
+                        disabled={isExportBlocked}
+                        onClick={() => {
+                          if (isExportBlocked) return;
                           downloadProjectDocumentPdf({
                             docType: doc.docType,
                             title: doc.title,
@@ -830,12 +836,14 @@ export function ProjectBriefTab({
                             clientName: project.clientName,
                             sections: doc.sectionsJson,
                             disclaimer: doc.disclaimer,
-                          })
-                        }
+                          });
+                        }}
                         className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{isTampered ? 'Export Blocked' : 'Download PDF'}</span>
+                        <span>
+                          {isExportBlocked ? 'Export Blocked' : 'Download PDF'}
+                        </span>
                       </button>
                     </li>
                   );

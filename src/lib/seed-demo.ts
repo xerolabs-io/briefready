@@ -757,6 +757,31 @@ export async function seedDemoWorkspaceProjects(
       },
     ]);
 
+    const p3DocId = newId();
+    const p3DocTitle = 'Checkout Speed & CWV Optimization — Scope Agreement';
+    const p3DocSubtitle = 'Prepared for Marcus Chen (Kuro Gear)';
+    const p3DocDisclaimer =
+      'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.';
+    const p3DocSections = [
+      {
+        heading: 'Scope & Deliverables',
+        body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
+        bullets: [
+          'Baseline Lighthouse & Web Vitals performance audit on staging',
+          'Eliminate render-blocking scripts and optimize hero LCP assets',
+          'Profile checkout extension bundle and deliver before/after report',
+        ],
+      },
+      {
+        heading: 'Timeline & Access',
+        body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
+      },
+      {
+        heading: 'Fee & Revisions',
+        body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
+      },
+    ];
+
     await tx.insert(projectMessages).values([
       {
         id: newId(),
@@ -810,62 +835,20 @@ export async function seedDemoWorkspaceProjects(
         metadataJson: {
           artifact: {
             type: 'document_pdf',
+            docId: p3DocId,
             docType: 'agreement',
-            title: 'Checkout Speed & CWV Optimization — Scope Agreement',
-            subtitle: 'Prepared for Marcus Chen (Kuro Gear)',
-            sections: [
-              {
-                heading: 'Scope & Deliverables',
-                body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
-                bullets: [
-                  'Baseline Lighthouse & Web Vitals performance audit on staging',
-                  'Eliminate render-blocking scripts and optimize hero LCP assets',
-                  'Profile checkout extension bundle and deliver before/after report',
-                ],
-              },
-              {
-                heading: 'Timeline & Access',
-                body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
-              },
-              {
-                heading: 'Fee & Revisions',
-                body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
-              },
-            ],
-            disclaimer:
-              'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.',
+            title: p3DocTitle,
+            subtitle: p3DocSubtitle,
+            sections: p3DocSections,
+            disclaimer: p3DocDisclaimer,
           },
         },
         createdAt: minutesAgo(34),
       },
     ]);
 
-    const p3DocSections = [
-      {
-        heading: 'Scope & Deliverables',
-        body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
-        bullets: [
-          'Baseline Lighthouse & Web Vitals performance audit on staging',
-          'Eliminate render-blocking scripts and optimize hero LCP assets',
-          'Profile checkout extension bundle and deliver before/after report',
-        ],
-      },
-      {
-        heading: 'Timeline & Access',
-        body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
-      },
-      {
-        heading: 'Fee & Revisions',
-        body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
-      },
-    ];
-    const p3DocDisclaimer =
-      'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.';
-    const p3DocTitle = 'Checkout Speed & CWV Optimization — Scope Agreement';
-    const p3DocSubtitle = 'Prepared for Marcus Chen (Kuro Gear)';
-
     await tx.insert(projectDocuments).values({
-      id: newId(),
+      id: p3DocId,
       workspaceId,
       projectId: p3Id,
       docType: 'agreement',

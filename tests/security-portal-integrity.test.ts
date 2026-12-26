@@ -38,7 +38,7 @@ test('annotateProjectIntegrityStatus flags tampered documents & versions cleanly
   const { signBriefVersion, signProjectDocument } = await import(
     '../src/lib/security/integrity'
   );
-  const { annotateVersionIntegrity, annotateDocumentIntegrity } = await import(
+  const { annotateVersionIntegrity, annotateDocumentIntegrity, isDocumentExportAllowed } = await import(
     '../src/lib/security/integrity-views'
   );
 
@@ -98,4 +98,15 @@ test('annotateProjectIntegrityStatus flags tampered documents & versions cleanly
     }).integrityStatus,
     'tampered',
   );
+  assert.equal(
+    annotateDocumentIntegrity({
+      ...docRow,
+      integritySig: null,
+    }).integrityStatus,
+    'unsealed',
+  );
+  assert.equal(isDocumentExportAllowed('verified'), true);
+  assert.equal(isDocumentExportAllowed('tampered'), false);
+  assert.equal(isDocumentExportAllowed('unsealed'), false);
+  assert.equal(isDocumentExportAllowed(undefined), false);
 });

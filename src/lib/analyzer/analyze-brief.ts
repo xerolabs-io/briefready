@@ -16,6 +16,7 @@ export interface AnalyzeBriefOptions {
   rawMessage: string;
   clientName?: string;
   title?: string;
+  signal?: AbortSignal;
 }
 
 /**
@@ -28,7 +29,11 @@ export async function analyzeClientMessage(
   const rawMessage = options.rawMessage.trim();
   const signals = scanMessageSignals(rawMessage);
 
-  const aiOutcome = await generateStructuredBriefAnalysis(rawMessage, signals);
+  const aiOutcome = await generateStructuredBriefAnalysis(
+    rawMessage,
+    signals,
+    options.signal,
+  );
   if (!aiOutcome) {
     return buildRuleOnlyAnalysis(rawMessage, signals, {
       title: options.title,

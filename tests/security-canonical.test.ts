@@ -57,4 +57,17 @@ test('browser-signer and signed-fetch modules load cleanly without touching brow
   assert.equal(typeof signer.clearLocalSigningKey, 'function');
   assert.equal(typeof signed.signedFetch, 'function');
   assert.equal(typeof signed.SECURITY_EVENT_NAME, 'string');
+  assert.equal(signed.decideSignedFetch401Action('REAUTH_REQUIRED'), 'reauth');
+  assert.equal(signed.decideSignedFetch401Action('SIGNING_KEY_REVOKED'), 'reauth');
+  assert.equal(
+    signed.decideSignedFetch401Action('SIGNING_KEY_UNKNOWN'),
+    'refresh_key_and_retry',
+  );
+  assert.equal(
+    signed.decideSignedFetch401Action('SIGNING_KEY_REQUIRED'),
+    'refresh_key_and_retry',
+  );
+  assert.equal(signed.decideSignedFetch401Action('SIGNATURE_EXPIRED'), 'retry_same_key');
+  assert.equal(signed.decideSignedFetch401Action('UNRELATED'), 'none');
+  await signer.clearLocalSigningKey('specific-key-id');
 });

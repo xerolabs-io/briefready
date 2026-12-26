@@ -302,6 +302,7 @@ ${ctx.clientNote?.trim() || '(none)'}`;
 
 async function callGemini(
   ctx: ReplyResolutionContext,
+  parentSignal?: AbortSignal,
 ): Promise<{
   outcome: { data: z.infer<typeof resolutionAiSchema>; provider: 'gemini' } | null;
   lastTimeout: TimeoutError | null;
@@ -366,12 +367,21 @@ async function callGemini(
             },
             15_000,
             `gemini_resolve:${model}`,
+            parentSignal,
           ),
-        { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+        {
+          maxAttempts: 2,
+          baseDelayMs: 300,
+          maxDelayMs: 1_000,
+          signal: parentSignal,
+        },
       );
 
       if (result) return { outcome: result, lastTimeout: null };
     } catch (error) {
+      if (parentSignal?.aborted) {
+        throw parentSignal.reason instanceof Error ? parentSignal.reason : error;
+      }
       if (error instanceof TimeoutError) {
         lastTimeout = error;
       }
@@ -384,6 +394,7 @@ async function callGemini(
 
 async function callOpenRouter(
   ctx: ReplyResolutionContext,
+  parentSignal?: AbortSignal,
 ): Promise<{
   outcome: {
     data: z.infer<typeof resolutionAiSchema>;
@@ -443,12 +454,21 @@ async function callOpenRouter(
           },
           20_000,
           'openrouter_resolve',
+          parentSignal,
         ),
-      { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+      {
+        maxAttempts: 2,
+        baseDelayMs: 300,
+        maxDelayMs: 1_000,
+        signal: parentSignal,
+      },
     );
 
     return { outcome: result, lastTimeout: null };
   } catch (error) {
+    if (parentSignal?.aborted) {
+      throw parentSignal.reason instanceof Error ? parentSignal.reason : error;
+    }
     return {
       outcome: null,
       lastTimeout: error instanceof TimeoutError ? error : null,
@@ -602,9 +622,9 @@ function buildDeterministicResolution(
  */
 export async function resolveClientReply(
   ctx: ReplyResolutionContext,
-  opts?: { throwOnTimeout?: boolean },
+  opts?: { throwOnTimeout?: boolean; signal?: AbortSignal },
 ): Promise<ResolvedReplyOutput> {
-  const geminiRes = await callGemini(ctx);
+  const geminiRes = await callGemini(ctx, opts?.signal);
   let aiOutcome: {
     data: z.infer<typeof resolutionAiSchema>;
     provider: 'gemini' | 'openrouter';
@@ -612,7 +632,7 @@ export async function resolveClientReply(
   let timeoutEncountered = geminiRes.lastTimeout;
 
   if (!aiOutcome) {
-    const openRouterRes = await callOpenRouter(ctx);
+    const openRouterRes = await callOpenRouter(ctx, opts?.signal);
     aiOutcome = openRouterRes.outcome;
     timeoutEncountered = openRouterRes.lastTimeout ?? timeoutEncountered;
   }

@@ -100,6 +100,7 @@ function buildUserPrompt(rawMessage: string, signals: RuleSignalReport): string 
 async function callGemini(
   rawMessage: string,
   signals: RuleSignalReport,
+  parentSignal?: AbortSignal,
 ): Promise<AIAnalysisPayload | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -160,12 +161,21 @@ async function callGemini(
             },
             15_000,
             `gemini_analyze:${model}`,
+            parentSignal,
           ),
-        { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+        {
+          maxAttempts: 2,
+          baseDelayMs: 300,
+          maxDelayMs: 1_000,
+          signal: parentSignal,
+        },
       );
 
       if (parsed) return parsed;
     } catch (error) {
+      if (parentSignal?.aborted) {
+        throw parentSignal.reason instanceof Error ? parentSignal.reason : error;
+      }
       if (error instanceof TimeoutError) {
         console.warn(`Brief analyzer timeout on ${model}; falling back.`);
       }
@@ -179,6 +189,7 @@ async function callGemini(
 async function callOpenRouter(
   rawMessage: string,
   signals: RuleSignalReport,
+  parentSignal?: AbortSignal,
 ): Promise<AIAnalysisPayload | null> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return null;
@@ -236,12 +247,21 @@ async function callOpenRouter(
             },
             20_000,
             `openrouter_analyze:${model}`,
+            parentSignal,
           ),
-        { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+        {
+          maxAttempts: 2,
+          baseDelayMs: 300,
+          maxDelayMs: 1_000,
+          signal: parentSignal,
+        },
       );
 
       if (parsed) return parsed;
     } catch (error) {
+      if (parentSignal?.aborted) {
+        throw parentSignal.reason instanceof Error ? parentSignal.reason : error;
+      }
       if (error instanceof TimeoutError) {
         console.warn(`OpenRouter analyze timeout on ${model}; falling back to rules.`);
       }
@@ -255,16 +275,17 @@ async function callOpenRouter(
 export async function generateStructuredBriefAnalysis(
   rawMessage: string,
   signals: RuleSignalReport,
+  parentSignal?: AbortSignal,
 ): Promise<{
   payload: AIAnalysisPayload;
   provider: 'gemini' | 'openrouter';
 } | null> {
-  const geminiResult = await callGemini(rawMessage, signals);
+  const geminiResult = await callGemini(rawMessage, signals, parentSignal);
   if (geminiResult) {
     return { payload: geminiResult, provider: 'gemini' };
   }
 
-  const openRouterResult = await callOpenRouter(rawMessage, signals);
+  const openRouterResult = await callOpenRouter(rawMessage, signals, parentSignal);
   if (openRouterResult) {
     return { payload: openRouterResult, provider: 'openrouter' };
   }

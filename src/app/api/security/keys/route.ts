@@ -38,9 +38,6 @@ export async function GET(request: Request) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const rl = await checkRateLimit('workspace_write', ctx.workspace.id);
-    if (!rl.allowed) return rateLimitExceededResponse(rl);
-
     const verified = await verifyEcdsaSignatureHeaders({
       method: request.method,
       url: request.url,
@@ -48,6 +45,9 @@ export async function GET(request: Request) {
       headers: request.headers,
       ctx,
     });
+
+    const rl = await checkRateLimit('workspace_write', ctx.workspace.id);
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
 
     const db = getDb();
     const keys = await db

@@ -6,6 +6,25 @@ import {
 
 export const SECURITY_EVENT_NAME = 'briefready:security-state';
 
+export type SignedFetch401Action =
+  | 'reauth'
+  | 'refresh_key_and_retry'
+  | 'retry_same_key'
+  | 'none';
+
+export function decideSignedFetch401Action(code?: string): SignedFetch401Action {
+  if (code === 'REAUTH_REQUIRED' || code === 'SIGNING_KEY_REVOKED') {
+    return 'reauth';
+  }
+  if (code === 'SIGNING_KEY_UNKNOWN' || code === 'SIGNING_KEY_REQUIRED') {
+    return 'refresh_key_and_retry';
+  }
+  if (code === 'SIGNATURE_EXPIRED') {
+    return 'retry_same_key';
+  }
+  return 'none';
+}
+
 export type SecurityStateEventDetail =
   | { type: 'key_enrolled'; keyId: string; fingerprint: string }
   | { type: 'reauth_required'; code: string; message: string };
@@ -45,7 +64,7 @@ export async function signedFetch(
   const method = (init?.method ?? 'GET').toUpperCase();
   const rawBody = extractRawBodyString(init);
 
-  async function sendOnce(): Promise<Response> {
+  async function sendOnce(): Promise<{ response: Response; keyId: string }> {
     const signer = await getOrCreateDeviceKeyRecord();
     const sigHeaders = await signer.signHeaders(method, url, rawBody);
     const mergedHeaders = new Headers(init?.headers);
@@ -53,15 +72,16 @@ export async function signedFetch(
       mergedHeaders.set(key, val);
     }
 
-    return fetch(input, {
+    const res = await fetch(input, {
       ...init,
       headers: mergedHeaders,
     });
+    return { response: res, keyId: signer.keyId };
   }
 
-  let response: Response;
+  let sent: { response: Response; keyId: string };
   try {
-    response = await sendOnce();
+    sent = await sendOnce();
   } catch (error) {
     if (
       error instanceof SigningEnrollmentError &&
@@ -80,6 +100,7 @@ export async function signedFetch(
     throw error;
   }
 
+  const { response, keyId: failedKeyId } = sent;
   if (response.status !== 401) {
     return response;
   }
@@ -90,11 +111,13 @@ export async function signedFetch(
     error?: string;
   };
 
-  if (payload.code === 'REAUTH_REQUIRED' || payload.code === 'SIGNING_KEY_REVOKED') {
-    await clearLocalSigningKey();
+  const action = decideSignedFetch401Action(payload.code);
+
+  if (action === 'reauth') {
+    await clearLocalSigningKey(failedKeyId);
     emitSecurityEvent({
       type: 'reauth_required',
-      code: payload.code,
+      code: payload.code!,
       message:
         payload.error ||
         'Session signing key was revoked. Please sign in again to issue a fresh session key.',
@@ -102,26 +125,21 @@ export async function signedFetch(
     return response;
   }
 
-  if (
-    payload.code === 'SIGNING_KEY_UNKNOWN' ||
-    payload.code === 'SIGNING_KEY_REQUIRED' ||
-    payload.code === 'SIGNATURE_EXPIRED'
-  ) {
-    await clearLocalSigningKey();
+  if (action === 'refresh_key_and_retry' || action === 'retry_same_key') {
+    if (action === 'refresh_key_and_retry') {
+      await clearLocalSigningKey(failedKeyId);
+    }
     try {
-      const retryResponse = await sendOnce();
+      const { response: retryResponse } = await sendOnce();
       if (retryResponse.status === 401) {
         const retryBody = (await retryResponse
           .clone()
           .json()
           .catch(() => ({}))) as { code?: string; error?: string };
-        if (
-          retryBody.code === 'REAUTH_REQUIRED' ||
-          retryBody.code === 'SIGNING_KEY_REVOKED'
-        ) {
+        if (decideSignedFetch401Action(retryBody.code) === 'reauth') {
           emitSecurityEvent({
             type: 'reauth_required',
-            code: retryBody.code,
+            code: retryBody.code!,
             message:
               retryBody.error ||
               'Session signing key revoked. Sign in again to continue.',

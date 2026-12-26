@@ -55,15 +55,6 @@ export async function requireSecuredWorkspaceRequest(
       };
     }
 
-    const rateLimit = await checkRateLimit(
-      opts.rateLimitPool,
-      ctx.workspace.id,
-      { cost: opts.cost ?? 1 },
-    );
-    if (!rateLimit.allowed) {
-      return { ok: false, response: rateLimitExceededResponse(rateLimit) };
-    }
-
     let rawText = '';
     let parsed: unknown = null;
     if (opts.readJsonBody) {
@@ -85,6 +76,15 @@ export async function requireSecuredWorkspaceRequest(
             headers: request.headers,
             ctx,
           });
+
+    const rateLimit = await checkRateLimit(
+      opts.rateLimitPool,
+      ctx.workspace.id,
+      { cost: opts.cost ?? 1 },
+    );
+    if (!rateLimit.allowed) {
+      return { ok: false, response: rateLimitExceededResponse(rateLimit) };
+    }
 
     return {
       ok: true,

@@ -48,6 +48,7 @@ export function computeTokenBucketStep(
 ): {
   allowed: boolean;
   nextMillitokens: number;
+  nextLastRefillMs: number;
   remainingTokens: number;
   retryAfterSeconds: number;
   resetAtEpochSeconds: number;
@@ -56,15 +57,24 @@ export function computeTokenBucketStep(
   const costMillitokens = Math.max(1, Math.round(cost * 1000));
 
   let currentMillitokens = maxMillitokens;
+  let nextLastRefillMs = nowMs;
+
   if (state) {
-    const elapsedSeconds = Math.max(0, (nowMs - state.lastRefillMs) / 1000);
-    const refillMillitokens = Math.floor(
-      elapsedSeconds * cfg.refillPerSec * 1000,
-    );
-    currentMillitokens = Math.min(
-      maxMillitokens,
-      Math.max(0, state.millitokens) + refillMillitokens,
-    );
+    const elapsedMs = Math.max(0, nowMs - state.lastRefillMs);
+    const refillMillitokens = Math.floor(elapsedMs * cfg.refillPerSec);
+    const uncappedMillitokens = Math.max(0, state.millitokens) + refillMillitokens;
+    currentMillitokens = Math.min(maxMillitokens, uncappedMillitokens);
+
+    if (uncappedMillitokens >= maxMillitokens) {
+      nextLastRefillMs = nowMs;
+    } else if (refillMillitokens === 0) {
+      nextLastRefillMs = state.lastRefillMs;
+    } else {
+      const creditedMs = Math.floor(
+        refillMillitokens / Math.max(0.000001, cfg.refillPerSec),
+      );
+      nextLastRefillMs = Math.min(nowMs, state.lastRefillMs + creditedMs);
+    }
   }
 
   const allowed =
@@ -97,6 +107,7 @@ export function computeTokenBucketStep(
   return {
     allowed,
     nextMillitokens,
+    nextLastRefillMs,
     remainingTokens,
     retryAfterSeconds,
     resetAtEpochSeconds,
@@ -177,7 +188,7 @@ async function consumeBucketRow(
         millitokens: step.nextMillitokens,
         maxMillitokens,
         refillPerSecMt,
-        lastRefillAt: now,
+        lastRefillAt: new Date(step.nextLastRefillMs),
         expiresAt: nextExpiresAt,
       })
       .where(eq(rateLimitBuckets.bucketKey, bucketKey));

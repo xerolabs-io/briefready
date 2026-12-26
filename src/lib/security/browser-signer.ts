@@ -158,22 +158,51 @@ async function writeStoredRecord(record: StoredDeviceKeyRecord): Promise<void> {
   }
 }
 
-export async function clearLocalSigningKey(): Promise<void> {
-  memoryFallbackRecord = null;
-  if (typeof window === 'undefined') return;
+export async function clearLocalSigningKey(onlyIfKeyId?: string): Promise<void> {
+  if (onlyIfKeyId && memoryFallbackRecord && memoryFallbackRecord.keyId !== onlyIfKeyId) {
+    return;
+  }
+
+  if (typeof window === 'undefined') {
+    if (!onlyIfKeyId || memoryFallbackRecord?.keyId === onlyIfKeyId) {
+      memoryFallbackRecord = null;
+    }
+    return;
+  }
 
   try {
     const db = await openKeyDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      const req = store.delete(RECORD_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      if (onlyIfKeyId) {
+        const readReq = store.get(RECORD_KEY);
+        readReq.onsuccess = () => {
+          const existing = readReq.result as StoredDeviceKeyRecord | undefined;
+          if (!existing || existing.keyId === onlyIfKeyId) {
+            if (!onlyIfKeyId || memoryFallbackRecord?.keyId === onlyIfKeyId) {
+              memoryFallbackRecord = null;
+            }
+            const delReq = store.delete(RECORD_KEY);
+            delReq.onsuccess = () => resolve();
+            delReq.onerror = () => reject(delReq.error);
+          } else {
+            resolve();
+          }
+        };
+        readReq.onerror = () => reject(readReq.error);
+      } else {
+        memoryFallbackRecord = null;
+        const req = store.delete(RECORD_KEY);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      }
     });
     db.close();
   } catch {
-    // Ignore IDB delete error
+    if (!onlyIfKeyId || memoryFallbackRecord?.keyId === onlyIfKeyId) {
+      memoryFallbackRecord = null;
+    }
   }
 }
 

@@ -48,6 +48,29 @@ test('computeTokenBucketStep refills accurately, deducts cost atomically, and av
   );
   assert.equal(capped.allowed, true);
   assert.equal(capped.nextMillitokens, 14_000);
+  assert.equal(capped.nextLastRefillMs, now + 3_600_000);
+
+  // Sub-millitoken rapid retries preserve uncredited elapsed time instead of starving low-rate buckets
+  const slowCfg = { maxTokens: 5, refillPerSec: 1 / 180 }; // 1 millitoken per 180ms
+  const subStep1 = computeTokenBucketStep(
+    { millitokens: 0, lastRefillMs: now },
+    slowCfg,
+    now + 100,
+    1,
+  );
+  assert.equal(subStep1.allowed, false);
+  assert.equal(subStep1.nextMillitokens, 0);
+  assert.equal(subStep1.nextLastRefillMs, now);
+
+  const subStep2 = computeTokenBucketStep(
+    { millitokens: subStep1.nextMillitokens, lastRefillMs: subStep1.nextLastRefillMs },
+    slowCfg,
+    now + 200,
+    1,
+  );
+  assert.equal(subStep2.allowed, false);
+  assert.equal(subStep2.nextMillitokens, 1);
+  assert.equal(subStep2.nextLastRefillMs, now + 180);
 });
 
 test('rateLimitExceededResponse returns HTTP 429 with standard headers and retry body', async () => {

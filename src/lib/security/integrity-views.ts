@@ -60,3 +60,7 @@ export function annotateDocumentIntegrity<T extends AnnotatableDocument>(
     }),
   };
 }
+
+export function isDocumentExportAllowed(status?: IntegrityStatus): boolean {
+  return status === 'verified';
+}

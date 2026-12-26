@@ -9,6 +9,7 @@ import {
   projectMessages,
   projects,
   tasks,
+  workerJobs,
   type BriefDiff,
   type BriefSnapshot,
   type WorkerJob,
@@ -23,10 +24,13 @@ import {
 import { computePriorityAndRisk, scanMessageSignals } from '@/lib/analyzer/rules';
 import { newId } from '@/lib/ids';
 import { signBriefVersion } from '@/lib/security/integrity';
-import { withTimeout } from '@/lib/security/resilience';
+import { TimeoutError, withTimeout } from '@/lib/security/resilience';
 import { completeWorkerJob, failWorkerJob } from '@/lib/worker-queue';
 
-async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
+async function executeResolveClientReplyJob(
+  job: WorkerJob,
+  signal?: AbortSignal,
+): Promise<void> {
   if (!job.linkId) {
     throw new Error('resolve_client_reply job is missing linkId');
   }
@@ -110,9 +114,37 @@ async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
   // timeouts throw explicitly so failed worker jobs log & re-queue cleanly.
   const resolution = await resolveClientReply(context, {
     throwOnTimeout: true,
+    signal,
   });
 
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new TimeoutError('worker_job:resolve_client_reply', 45_000);
+  }
+
   await db.transaction(async (tx) => {
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : new TimeoutError('worker_job:resolve_client_reply', 45_000);
+    }
+
+    const [activeLock] = await tx
+      .select({ id: workerJobs.id })
+      .from(workerJobs)
+      .where(
+        and(
+          eq(workerJobs.id, job.id),
+          eq(workerJobs.status, 'processing'),
+          job.workerId ? eq(workerJobs.workerId, job.workerId) : sql`true`,
+        ),
+      )
+      .for('update')
+      .limit(1);
+
+    if (!activeLock) return;
+
     const [latestProject] = await tx
       .select()
       .from(projects)
@@ -411,7 +443,10 @@ async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
   });
 }
 
-async function executeAnalyzeBriefJob(job: WorkerJob): Promise<void> {
+async function executeAnalyzeBriefJob(
+  job: WorkerJob,
+  signal?: AbortSignal,
+): Promise<void> {
   const db = getDb();
   const [project] = await db
     .select()
@@ -425,9 +460,37 @@ async function executeAnalyzeBriefJob(job: WorkerJob): Promise<void> {
     rawMessage: project.rawMessage,
     clientName: project.clientName,
     title: project.title,
+    signal,
   });
 
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new TimeoutError('worker_job:analyze_brief', 45_000);
+  }
+
   await db.transaction(async (tx) => {
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : new TimeoutError('worker_job:analyze_brief', 45_000);
+    }
+
+    const [activeLock] = await tx
+      .select({ id: workerJobs.id })
+      .from(workerJobs)
+      .where(
+        and(
+          eq(workerJobs.id, job.id),
+          eq(workerJobs.status, 'processing'),
+          job.workerId ? eq(workerJobs.workerId, job.workerId) : sql`true`,
+        ),
+      )
+      .for('update')
+      .limit(1);
+
+    if (!activeLock) return;
+
     const [latestProject] = await tx
       .select()
       .from(projects)
@@ -584,14 +647,14 @@ async function executeAnalyzeBriefJob(job: WorkerJob): Promise<void> {
 
 export async function processWorkerJob(job: WorkerJob): Promise<void> {
   await withTimeout(
-    async () => {
+    async (signal) => {
       if (job.jobType === 'resolve_client_reply') {
-        await executeResolveClientReplyJob(job);
+        await executeResolveClientReplyJob(job, signal);
         return;
       }
 
       if (job.jobType === 'analyze_brief') {
-        await executeAnalyzeBriefJob(job);
+        await executeAnalyzeBriefJob(job, signal);
       }
     },
     45_000,
