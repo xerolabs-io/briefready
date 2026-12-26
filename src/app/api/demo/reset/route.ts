@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getDb, isDatabaseConfigured } from '@/db';
+import {
+  requireSecuredWorkspaceRequest,
+} from '@/lib/security/api-guard';
+import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 import { seedDemoWorkspaceProjects } from '@/lib/seed-demo';
-import { getWorkspaceContext } from '@/lib/workspace';
 
-export async function POST() {
+export async function POST(request: Request) {
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { error: 'Database is not configured.' },
@@ -11,21 +14,28 @@ export async function POST() {
     );
   }
 
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+  });
+  if (!guard.ok) return guard.response;
+
+  if (guard.ctx.mode !== 'demo') {
+    return NextResponse.json(
+      { error: 'Active demo workspace not found.' },
+      { status: 401 },
+    );
+  }
+
   try {
-    const ctx = await getWorkspaceContext();
-    if (!ctx || ctx.mode !== 'demo') {
-      return NextResponse.json(
-        { error: 'Active demo workspace not found.' },
-        { status: 401 },
-      );
-    }
+    await seedDemoWorkspaceProjects(guard.ctx.workspace.id, getDb());
 
-    await seedDemoWorkspaceProjects(ctx.workspace.id, getDb());
-
-    return NextResponse.json({
-      ok: true,
-      workspaceId: ctx.workspace.id,
-    });
+    return withRateLimitHeaders(
+      NextResponse.json({
+        ok: true,
+        workspaceId: guard.ctx.workspace.id,
+      }),
+      guard.rateLimit,
+    );
   } catch (error) {
     console.error('Failed to reset demo workspace:', error);
     return NextResponse.json(

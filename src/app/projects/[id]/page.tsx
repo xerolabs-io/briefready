@@ -19,6 +19,10 @@ import {
   tasks,
 } from '@/db/schema';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import {
+  annotateDocumentIntegrity,
+  annotateVersionIntegrity,
+} from '@/lib/security/integrity-views';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -223,14 +227,18 @@ async function ProjectDetailContent({
               answeredAt: q.answeredAt ? q.answeredAt.toISOString() : null,
             })),
         }))}
-        initialVersions={versions.map((v) => ({
-          id: v.id,
-          versionNumber: v.versionNumber,
-          sourceType: v.sourceType,
-          snapshotJson: v.snapshotJson,
-          diffJson: v.diffJson,
-          createdAt: v.createdAt.toISOString(),
-        }))}
+        initialVersions={versions.map((v) => {
+          const annotated = annotateVersionIntegrity(v);
+          return {
+            id: annotated.id,
+            versionNumber: annotated.versionNumber,
+            sourceType: annotated.sourceType,
+            snapshotJson: annotated.snapshotJson,
+            diffJson: annotated.diffJson,
+            integrityStatus: annotated.integrityStatus,
+            createdAt: v.createdAt.toISOString(),
+          };
+        })}
         initialTasks={projectTasks.map((t) => ({
           id: t.id,
           title: t.title,
@@ -238,15 +246,19 @@ async function ProjectDetailContent({
           estimatedHours: t.estimatedHours,
         }))}
         initialMessages={resolvedMessages}
-        initialDocuments={documents.map((d) => ({
-          id: d.id,
-          docType: d.docType as 'agreement' | 'proposal' | 'scope_summary',
-          title: d.title,
-          subtitle: d.subtitle,
-          sectionsJson: d.sectionsJson,
-          disclaimer: d.disclaimer,
-          createdAt: d.createdAt.toISOString(),
-        }))}
+        initialDocuments={documents.map((d) => {
+          const annotated = annotateDocumentIntegrity(d);
+          return {
+            id: annotated.id,
+            docType: annotated.docType as 'agreement' | 'proposal' | 'scope_summary',
+            title: annotated.title,
+            subtitle: annotated.subtitle,
+            sectionsJson: annotated.sectionsJson,
+            disclaimer: annotated.disclaimer,
+            integrityStatus: annotated.integrityStatus,
+            createdAt: d.createdAt.toISOString(),
+          };
+        })}
         weeklyCapacityHours={ctx.workspace.weeklyCapacityHours}
         committedHoursElsewhere={committedHoursElsewhere}
       />

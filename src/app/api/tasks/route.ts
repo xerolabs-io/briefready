@@ -4,7 +4,8 @@ import type { WorkspaceTaskRow } from '@/components/tasks/types';
 import { getDb } from '@/db';
 import { projects, tasks } from '@/db/schema';
 import { newId } from '@/lib/ids';
-import { getWorkspaceContext } from '@/lib/workspace';
+import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const checklistItemSchema = z.object({
   id: z.string().min(1).max(80),
@@ -29,11 +30,12 @@ const createTaskSchema = z.object({
   checklist: z.array(checklistItemSchema).max(40).optional().default([]),
 });
 
-export async function GET() {
-  const ctx = await getWorkspaceContext();
-  if (!ctx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+export async function GET(request: Request) {
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx, rateLimit } = guard;
 
   const db = getDb();
   const [workspaceProjects, workspaceTasks] = await Promise.all([
@@ -78,17 +80,19 @@ export async function GET() {
     updatedAtIso: t.updatedAt.toISOString(),
   }));
 
-  return Response.json({ tasks: serialized });
+  return withRateLimitHeaders(Response.json({ tasks: serialized }), rateLimit);
 }
 
 export async function POST(request: Request) {
-  const ctx = await getWorkspaceContext();
-  if (!ctx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+    readJsonBody: true,
+    maxBodyBytes: 32 * 1024,
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx, parsed: rawBody, rateLimit } = guard;
 
-  const body = await request.json().catch(() => null);
-  const parsed = createTaskSchema.safeParse(body);
+  const parsed = createTaskSchema.safeParse(rawBody);
   if (!parsed.success) {
     return Response.json(
       { error: parsed.error.issues[0]?.message ?? 'Invalid task payload' },
@@ -163,5 +167,8 @@ export async function POST(request: Request) {
     updatedAtIso: created.updatedAt.toISOString(),
   };
 
-  return Response.json({ task: serialized }, { status: 201 });
+  return withRateLimitHeaders(
+    Response.json({ task: serialized }, { status: 201 }),
+    rateLimit,
+  );
 }

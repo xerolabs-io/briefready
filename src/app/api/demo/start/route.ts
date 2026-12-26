@@ -7,9 +7,19 @@ import {
   DEMO_COOKIE_NAME,
 } from '@/lib/demo-cookie';
 import { newId } from '@/lib/ids';
+import {
+  checkRateLimit,
+  rateLimitExceededResponse,
+  withRateLimitHeaders,
+} from '@/lib/security/rate-limit';
+import {
+  enforceSameOrigin,
+  extractClientIp,
+  toSecurityErrorResponse,
+} from '@/lib/security/request-guard';
 import { seedDemoWorkspaceProjects } from '@/lib/seed-demo';
 
-export async function POST() {
+export async function POST(request: Request) {
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       {
@@ -21,6 +31,12 @@ export async function POST() {
   }
 
   try {
+    enforceSameOrigin(request);
+
+    const ip = extractClientIp(request);
+    const rl = await checkRateLimit('demo_start', ip, { isIp: true });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
     const db = getDb();
     const demoSessionId = newId();
     const workspaceId = newId();
@@ -56,15 +72,9 @@ export async function POST() {
       maxAge: DEMO_COOKIE_MAX_AGE_SECONDS,
     });
 
-    return response;
+    return withRateLimitHeaders(response, rl);
   } catch (error) {
     console.error('Failed to start demo workspace:', error);
-    return NextResponse.json(
-      {
-        error:
-          'Could not connect to database or seed demo workspace. Check DATABASE_URL and run npm run db:push.',
-      },
-      { status: 500 },
-    );
+    return toSecurityErrorResponse(error);
   }
 }

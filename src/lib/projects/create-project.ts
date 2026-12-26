@@ -15,6 +15,10 @@ import {
 import { analyzeClientMessage } from '@/lib/analyzer/analyze-brief';
 import type { AnalyzedBriefResult } from '@/lib/analyzer/types';
 import { newClarificationToken, newId } from '@/lib/ids';
+import {
+  signBriefVersion,
+  signClarificationLink,
+} from '@/lib/security/integrity';
 
 export interface CreateProjectInput {
   workspaceId: string;
@@ -112,6 +116,14 @@ export async function createAnalyzedProject(
       })),
     };
 
+    const v1IntegritySig = signBriefVersion({
+      projectId,
+      versionNumber: 1,
+      sourceType: 'initial_analysis',
+      snapshotJson: snapshot,
+      diffJson: null,
+    });
+
     await tx.insert(briefVersions).values({
       id: newId(),
       projectId,
@@ -119,6 +131,7 @@ export async function createAnalyzedProject(
       sourceType: 'initial_analysis',
       snapshotJson: snapshot,
       diffJson: null,
+      integritySig: v1IntegritySig,
     });
 
     if (analysis.tasks.length > 0) {
@@ -141,15 +154,26 @@ export async function createAnalyzedProject(
     let activeLink: ClarificationLink | null = null;
     if (analysis.questions.length > 0) {
       const linkId = newId();
+      const linkToken = newClarificationToken();
+      const introMessage = `Hi ${analysis.clientName} — thanks for sharing your request for "${analysis.title}". To avoid guesswork and lock scope accurately, could you answer these quick questions?`;
+      const linkSig = signClarificationLink({
+        id: linkId,
+        projectId,
+        token: linkToken,
+        roundNumber: 1,
+        introMessage,
+      });
+
       const [insertedLink] = await tx
         .insert(clarificationLinks)
         .values({
           id: linkId,
           projectId,
-          token: newClarificationToken(),
+          token: linkToken,
           roundNumber: 1,
           status: 'draft',
-          introMessage: `Hi ${analysis.clientName} — thanks for sharing your request for "${analysis.title}". To avoid guesswork and lock scope accurately, could you answer these quick questions?`,
+          introMessage,
+          integritySig: linkSig,
           expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
         })
         .returning();

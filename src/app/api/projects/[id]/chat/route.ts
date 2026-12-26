@@ -12,7 +12,13 @@ import {
 } from '@/db/schema';
 import { runProjectCopilot } from '@/lib/analyzer/project-copilot';
 import { newClarificationToken, newId } from '@/lib/ids';
-import { getWorkspaceContext } from '@/lib/workspace';
+import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import {
+  signClarificationLink,
+  signProjectDocument,
+} from '@/lib/security/integrity';
+import { annotateDocumentIntegrity } from '@/lib/security/integrity-views';
+import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
 
@@ -28,18 +34,20 @@ export async function POST(
   request: NextRequest,
   ctx: RouteContext<'/api/projects/[id]/chat'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'ai_chat',
+    readJsonBody: true,
+    maxBodyBytes: 16 * 1024,
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, parsed: rawBody, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
     return Response.json({ error: 'Invalid project ID' }, { status: 400 });
   }
 
-  const body = await request.json().catch(() => null);
-  const parsed = chatInputSchema.safeParse(body);
+  const parsed = chatInputSchema.safeParse(rawBody);
   if (!parsed.success) {
     return Response.json(
       { error: parsed.error.issues[0]?.message || 'Invalid chat message.' },
@@ -159,17 +167,28 @@ export async function POST(
           targetLink.status === 'expired'
         ) {
           const nextRound = (latestLink?.roundNumber ?? 0) + 1;
+          const newLinkId = newId();
+          const newToken = newClarificationToken();
+          const newIntro =
+            copilotResult.updatedIntroMessage ??
+            `Hi ${project.clientName} — could you clarify a few quick details for "${project.title}"?`;
+
           const [createdLink] = await tx
             .insert(clarificationLinks)
             .values({
-              id: newId(),
+              id: newLinkId,
               projectId: id,
-              token: newClarificationToken(),
+              token: newToken,
               roundNumber: nextRound,
               status: 'draft',
-              introMessage:
-                copilotResult.updatedIntroMessage ??
-                `Hi ${project.clientName} — could you clarify a few quick details for "${project.title}"?`,
+              introMessage: newIntro,
+              integritySig: signClarificationLink({
+                id: newLinkId,
+                projectId: id,
+                token: newToken,
+                roundNumber: nextRound,
+                introMessage: newIntro,
+              }),
               expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
             })
             .returning();
@@ -177,7 +196,16 @@ export async function POST(
         } else if (copilotResult.updatedIntroMessage) {
           await tx
             .update(clarificationLinks)
-            .set({ introMessage: copilotResult.updatedIntroMessage })
+            .set({
+              introMessage: copilotResult.updatedIntroMessage,
+              integritySig: signClarificationLink({
+                id: targetLink.id,
+                projectId: id,
+                token: targetLink.token,
+                roundNumber: targetLink.roundNumber,
+                introMessage: copilotResult.updatedIntroMessage,
+              }),
+            })
             .where(eq(clarificationLinks.id, targetLink.id));
         }
 
@@ -206,10 +234,13 @@ export async function POST(
       }
     }
 
-    let createdDocument: typeof projectDocuments.$inferSelect | null = null;
+    let createdDocument: ReturnType<typeof annotateDocumentIntegrity> | null =
+      null;
     let storedArtifact = copilotResult.artifact;
 
     if (storedArtifact && storedArtifact.type === 'document_pdf') {
+      const docSubtitle = storedArtifact.subtitle ?? null;
+      const docDisclaimer = storedArtifact.disclaimer ?? null;
       const [insertedDoc] = await tx
         .insert(projectDocuments)
         .values({
@@ -218,15 +249,24 @@ export async function POST(
           projectId: id,
           docType: storedArtifact.docType,
           title: storedArtifact.title,
-          subtitle: storedArtifact.subtitle ?? null,
+          subtitle: docSubtitle,
           sectionsJson: storedArtifact.sections,
-          disclaimer: storedArtifact.disclaimer ?? null,
+          disclaimer: docDisclaimer,
+          integritySig: signProjectDocument({
+            workspaceId: workspaceCtx.workspace.id,
+            projectId: id,
+            docType: storedArtifact.docType,
+            title: storedArtifact.title,
+            subtitle: docSubtitle,
+            sectionsJson: storedArtifact.sections,
+            disclaimer: docDisclaimer,
+          }),
           createdAt: replyTime,
           updatedAt: replyTime,
         })
         .returning();
 
-      createdDocument = insertedDoc;
+      createdDocument = annotateDocumentIntegrity(insertedDoc);
       storedArtifact = {
         ...storedArtifact,
         docId: insertedDoc.id,
@@ -277,8 +317,11 @@ export async function POST(
     };
   });
 
-  return Response.json({
-    ...saved,
-    providerUsed: copilotResult.providerUsed,
-  });
+  return withRateLimitHeaders(
+    Response.json({
+      ...saved,
+      providerUsed: copilotResult.providerUsed,
+    }),
+    rateLimit,
+  );
 }

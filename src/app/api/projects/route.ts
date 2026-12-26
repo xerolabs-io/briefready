@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { briefItems, clarificationLinks, projects } from '@/db/schema';
 import { createAnalyzedProject } from '@/lib/projects/create-project';
-import { getWorkspaceContext } from '@/lib/workspace';
+import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const createProjectSchema = z.object({
   rawMessage: z
@@ -17,10 +18,11 @@ const createProjectSchema = z.object({
 });
 
 export async function GET(request: NextRequest) {
-  const ctx = await getWorkspaceContext();
-  if (!ctx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx, rateLimit } = guard;
 
   const statusFilter = request.nextUrl.searchParams.get('status') ?? 'all';
   const search = (request.nextUrl.searchParams.get('q') ?? '').trim().toLowerCase();
@@ -88,31 +90,39 @@ export async function GET(request: NextRequest) {
       0,
     );
 
-  return Response.json({
-    projects: enriched,
-    capacity: {
-      committedHours,
-      weeklyCapacityHours: ctx.workspace.weeklyCapacityHours,
-    },
-  });
+  return withRateLimitHeaders(
+    Response.json({
+      projects: enriched,
+      capacity: {
+        committedHours,
+        weeklyCapacityHours: ctx.workspace.weeklyCapacityHours,
+      },
+    }),
+    rateLimit,
+  );
 }
 
 export async function POST(request: Request) {
-  const ctx = await getWorkspaceContext();
-  if (!ctx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'ai_intake',
+    readJsonBody: true,
+    maxBodyBytes: 32 * 1024,
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx, parsed: rawBody, rateLimit } = guard;
 
-  const body = await request.json().catch(() => null);
-  const parsed = createProjectSchema.safeParse(body);
+  const parsed = createProjectSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return Response.json(
-      {
-        error:
-          parsed.error.issues[0]?.message || 'Invalid client brief payload.',
-        details: parsed.error.flatten(),
-      },
-      { status: 400 },
+    return withRateLimitHeaders(
+      Response.json(
+        {
+          error:
+            parsed.error.issues[0]?.message || 'Invalid client brief payload.',
+          details: parsed.error.flatten(),
+        },
+        { status: 400 },
+      ),
+      rateLimit,
     );
   }
 
@@ -124,12 +134,15 @@ export async function POST(request: Request) {
     sourceChannel: 'paste',
   });
 
-  return Response.json(
-    {
-      project: result.project,
-      activeLinkToken: result.activeLink?.token ?? null,
-      providerUsed: result.analysis.providerUsed,
-    },
-    { status: 201 },
+  return withRateLimitHeaders(
+    Response.json(
+      {
+        project: result.project,
+        activeLinkToken: result.activeLink?.token ?? null,
+        providerUsed: result.analysis.providerUsed,
+      },
+      { status: 201 },
+    ),
+    rateLimit,
   );
 }
