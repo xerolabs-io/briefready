@@ -9,7 +9,6 @@ export async function GET() {
   const databaseConfigured = isDatabaseConfigured();
   const clerkConfigured = hasClerkServerConfig();
   let databaseConnected = false;
-  let databaseError: string | null = null;
 
   if (databaseConfigured) {
     try {
@@ -17,8 +16,7 @@ export async function GET() {
       await db.execute(sql`select 1`);
       databaseConnected = true;
     } catch (error) {
-      databaseError =
-        error instanceof Error ? error.message : 'Failed to connect to database';
+      console.error('Healthcheck database probe failed:', error);
     }
   }
 
@@ -32,7 +30,6 @@ export async function GET() {
         databaseConnected,
         clerkConfigured,
       },
-      ...(databaseError ? { databaseError } : {}),
     },
     { status: databaseConfigured && !databaseConnected ? 503 : 200 },
   );
