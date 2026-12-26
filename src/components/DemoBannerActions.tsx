@@ -3,6 +3,8 @@
 import { Loader2, LogOut, RotateCcw } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { clearLocalSigningKey } from '@/lib/security/browser-signer';
+import { signedFetch } from '@/lib/security/signed-fetch';
 
 export function DemoBannerActions() {
   const router = useRouter();
@@ -11,7 +13,7 @@ export function DemoBannerActions() {
   async function handleReset() {
     setBusy('reset');
     try {
-      const res = await fetch('/api/demo/reset', { method: 'POST' });
+      const res = await signedFetch('/api/demo/reset', { method: 'POST' });
       if (res.ok) {
         window.location.reload();
       } else {
@@ -26,6 +28,7 @@ export function DemoBannerActions() {
     setBusy('exit');
     try {
       await fetch('/api/demo/exit', { method: 'POST' });
+      await clearLocalSigningKey().catch(() => undefined);
       router.replace('/');
       router.refresh();
     } finally {

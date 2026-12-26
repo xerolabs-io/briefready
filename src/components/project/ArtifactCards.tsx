@@ -20,6 +20,7 @@ interface ArtifactCardProps {
   artifact: CopilotArtifact;
   projectTitle: string;
   clientName: string;
+  integrityStatus?: 'verified' | 'tampered' | 'unsealed';
   onPreviewDocument: (
     doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
   ) => void;
@@ -29,6 +30,7 @@ export function ArtifactCard({
   artifact,
   projectTitle,
   clientName,
+  integrityStatus,
   onPreviewDocument,
 }: ArtifactCardProps) {
   const [copied, setCopied] = useState(false);
@@ -163,6 +165,7 @@ export function ArtifactCard({
   }
 
   if (artifact.type === 'document_pdf') {
+    const isTampered = integrityStatus === 'tampered';
     const typeLabel =
       artifact.docType === 'agreement'
         ? 'Scope Agreement PDF'
@@ -178,9 +181,16 @@ export function ArtifactCard({
               <FileText className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-500">
-                {typeLabel}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-500">
+                  {typeLabel}
+                </span>
+                {isTampered && (
+                  <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                    Tamper Detected &mdash; Export Blocked
+                  </span>
+                )}
+              </div>
               <h4 className="mt-0.5 text-[15.5px] font-semibold leading-snug">
                 {artifact.title}
               </h4>
@@ -220,6 +230,7 @@ export function ArtifactCard({
 
             <button
               type="button"
+              disabled={isTampered}
               onClick={() =>
                 downloadProjectDocumentPdf({
                   docType: artifact.docType,
@@ -231,10 +242,10 @@ export function ArtifactCard({
                   disclaimer: artifact.disclaimer,
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-4 py-2 text-[12.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-4 py-2 text-[12.5px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Download PDF</span>
+              <span>{isTampered ? 'Export Blocked' : 'Download PDF'}</span>
             </button>
           </div>
         </div>

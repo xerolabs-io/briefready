@@ -18,6 +18,7 @@ import { useMemo, useState, type MouseEvent } from 'react';
 import { SpotlightCard } from '@/components/SpotlightCard';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
 import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
+import { signedFetch } from '@/lib/security/signed-fetch';
 
 export interface ProjectCardItem {
   id: string;
@@ -176,7 +177,7 @@ export function ProjectsDirectory({
     setNotice(null);
 
     try {
-      const res = await fetch(`/api/projects/${projectId}`, {
+      const res = await signedFetch(`/api/projects/${projectId}`, {
         method: 'DELETE',
       });
       if (!res.ok) {

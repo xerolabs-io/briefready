@@ -21,6 +21,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { SpotlightCard } from '@/components/SpotlightCard';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
+import { signedFetch } from '@/lib/security/signed-fetch';
 
 export interface DashboardProjectSummary {
   id: string;
@@ -306,7 +307,7 @@ export function DashboardOverview({
     }
     setSavingCapacity(true);
     try {
-      const res = await fetch('/api/workspace', {
+      const res = await signedFetch('/api/workspace', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ weeklyCapacityHours: parsed }),
@@ -325,7 +326,7 @@ export function DashboardOverview({
     const nextStatus = task.status === 'done' ? 'ready_to_start' : 'done';
     setTogglingTaskId(task.id);
     try {
-      const res = await fetch(`/api/tasks/${task.id}`, {
+      const res = await signedFetch(`/api/tasks/${task.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus }),

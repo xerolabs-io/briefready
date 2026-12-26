@@ -16,6 +16,7 @@ import {
   type FormEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { signedFetch } from '@/lib/security/signed-fetch';
 
 const PRESET_MESSAGES = [
   {
@@ -113,7 +114,7 @@ export function NewProjectModal({
     setSubmittingSingle(true);
 
     try {
-      const res = await fetch('/api/projects', {
+      const res = await signedFetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -150,7 +151,7 @@ export function NewProjectModal({
     setSubmittingBatch(true);
 
     try {
-      const res = await fetch('/api/projects/batch', {
+      const res = await signedFetch('/api/projects/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

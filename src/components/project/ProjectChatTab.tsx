@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ClipboardCopy,
@@ -34,6 +35,7 @@ import { ArtifactCard } from '@/components/project/ArtifactCards';
 import { MarkdownMessage } from '@/components/project/MarkdownMessage';
 import type {
   CopilotArtifact,
+  RoomDocument,
   RoomLink,
   RoomMessage,
   RoomProject,
@@ -44,6 +46,7 @@ interface ProjectChatTabProps {
   project: RoomProject;
   messages: RoomMessage[];
   links: RoomLink[];
+  documents?: RoomDocument[];
   sendingChat: boolean;
   busyAction: string | null;
   onSendMessage: (text: string) => Promise<void>;
@@ -131,6 +134,7 @@ export function ProjectChatTab({
   project,
   messages,
   links,
+  documents = [],
   sendingChat,
   busyAction,
   onSendMessage,
@@ -157,6 +161,21 @@ export function ProjectChatTab({
     Extract<CopilotArtifact, { type: 'document_pdf' }> | null
   >(null);
   const [copiedDocText, setCopiedDocText] = useState(false);
+
+  function resolveDocIntegrityStatus(
+    doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
+  ): 'verified' | 'tampered' | 'unsealed' | undefined {
+    const matched = doc.docId
+      ? documents.find((d) => d.id === doc.docId)
+      : documents.find(
+          (d) => d.title === doc.title && d.docType === doc.docType,
+        );
+    return matched?.integrityStatus;
+  }
+
+  const isPreviewTampered = previewDoc
+    ? resolveDocIntegrityStatus(previewDoc) === 'tampered'
+    : false;
 
   useEffect(() => {
     return () => {
@@ -464,6 +483,11 @@ export function ProjectChatTab({
                         artifact={artifact}
                         projectTitle={project.title}
                         clientName={project.clientName}
+                        integrityStatus={
+                          artifact.type === 'document_pdf'
+                            ? resolveDocIntegrityStatus(artifact)
+                            : undefined
+                        }
                         onPreviewDocument={(doc) => setPreviewDoc(doc)}
                       />
                     )}
@@ -1009,6 +1033,20 @@ export function ProjectChatTab({
                 </div>
 
                 {/* Metadata Summary Box */}
+                {isPreviewTampered && (
+                  <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-[13px] text-rose-700 dark:text-rose-300">
+                    <AlertTriangle
+                      className="mt-0.5 h-4 w-4 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <p>
+                      Integrity verification failed for the stored record of
+                      this document. PDF export is disabled until the
+                      document is regenerated or re-sealed.
+                    </p>
+                  </div>
+                )}
+
                 <div className="bg-subtle/70 mt-5 grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border-subtle)] p-4 sm:grid-cols-2">
                   <div>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -1092,7 +1130,9 @@ export function ProjectChatTab({
 
                 <button
                   type="button"
-                  onClick={() =>
+                  disabled={isPreviewTampered}
+                  onClick={() => {
+                    if (isPreviewTampered) return;
                     downloadProjectDocumentPdf({
                       docType: previewDoc.docType,
                       title: previewDoc.title,
@@ -1101,12 +1141,14 @@ export function ProjectChatTab({
                       clientName: project.clientName,
                       sections: previewDoc.sections,
                       disclaimer: previewDoc.disclaimer,
-                    })
-                  }
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                    });
+                  }}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2 text-[13.5px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
                 >
                   <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>Download PDF</span>
+                  <span>
+                    {isPreviewTampered ? 'Export Blocked' : 'Download PDF'}
+                  </span>
                 </button>
               </div>
             </div>

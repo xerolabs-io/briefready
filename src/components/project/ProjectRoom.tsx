@@ -27,6 +27,7 @@ import type {
   RoomTask,
   RoomVersion,
 } from '@/components/project/types';
+import { signedFetch } from '@/lib/security/signed-fetch';
 
 type ProjectTabId = 'chat' | 'brief' | 'questions';
 
@@ -139,7 +140,7 @@ export function ProjectRoom({
     setBusyAction(actionKey);
     setFeedback(null);
     try {
-      const res = await fetch(`/api/projects/${project.id}`, {
+      const res = await signedFetch(`/api/projects/${project.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -177,7 +178,7 @@ export function ProjectRoom({
     setMessages((prev) => [...prev, optimisticUserMsg]);
 
     try {
-      const res = await fetch(`/api/projects/${project.id}/chat`, {
+      const res = await signedFetch(`/api/projects/${project.id}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text }),
@@ -246,7 +247,7 @@ export function ProjectRoom({
     const nextStatus = task.status === 'done' ? 'ready_to_start' : 'done';
     setBusyAction(`task-${task.id}`);
     try {
-      const res = await fetch(`/api/tasks/${task.id}`, {
+      const res = await signedFetch(`/api/tasks/${task.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: nextStatus }),
@@ -265,7 +266,7 @@ export function ProjectRoom({
 
   async function handleDeleteConfirmed() {
     setBusyAction('delete');
-    const res = await fetch(`/api/projects/${project.id}`, {
+    const res = await signedFetch(`/api/projects/${project.id}`, {
       method: 'DELETE',
     });
     if (res.ok) {
@@ -448,6 +449,7 @@ export function ProjectRoom({
           project={project}
           messages={messages}
           links={links}
+          documents={documentsList}
           sendingChat={sendingChat}
           busyAction={busyAction}
           onSendMessage={handleSendMessage}

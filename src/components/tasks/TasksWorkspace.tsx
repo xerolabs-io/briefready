@@ -22,6 +22,7 @@ import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import { NewTaskModal } from '@/components/tasks/NewTaskModal';
 import { NotesWorkspace } from '@/components/tasks/NotesWorkspace';
 import { TaskDetailDrawer } from '@/components/tasks/TaskDetailDrawer';
+import { signedFetch } from '@/lib/security/signed-fetch';
 import type {
   NoteCategory,
   TaskPriority,
@@ -239,7 +240,7 @@ export function TasksWorkspace({
     dueDateIso: string | null;
     notes: string | null;
   }): Promise<boolean> {
-    const res = await fetch('/api/tasks', {
+    const res = await signedFetch('/api/tasks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
@@ -336,7 +337,7 @@ export function TasksWorkspace({
       }),
     );
 
-    const res = await fetch(`/api/tasks/${taskId}`, {
+    const res = await signedFetch(`/api/tasks/${taskId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -362,7 +363,7 @@ export function TasksWorkspace({
   }
 
   async function handleDeleteTask(taskId: string) {
-    const res = await fetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+    const res = await signedFetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
     if (res.ok) {
       setTasksList((prev) => prev.filter((t) => t.id !== taskId));
       setActiveTaskId((prev) => (prev === taskId ? null : prev));
@@ -374,7 +375,7 @@ export function TasksWorkspace({
     category?: NoteCategory;
     projectId?: string | null;
   }): Promise<WorkspaceNoteRow | null> {
-    const res = await fetch('/api/notes', {
+    const res = await signedFetch('/api/notes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -396,7 +397,7 @@ export function TasksWorkspace({
     noteId: string,
     payload: Record<string, unknown>,
   ): Promise<WorkspaceNoteRow | null> {
-    const res = await fetch(`/api/notes/${noteId}`, {
+    const res = await signedFetch(`/api/notes/${noteId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -420,7 +421,7 @@ export function TasksWorkspace({
   }
 
   async function handleDeleteNote(noteId: string) {
-    const res = await fetch(`/api/notes/${noteId}`, { method: 'DELETE' });
+    const res = await signedFetch(`/api/notes/${noteId}`, { method: 'DELETE' });
     if (res.ok) {
       setNotesList((prev) => prev.filter((n) => n.id !== noteId));
     }
