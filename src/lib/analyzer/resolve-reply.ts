@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import { scanMessageSignals, verifyQuoteInText } from '@/lib/analyzer/rules';
+import {
+  HttpStatusError,
+  TimeoutError,
+  withRetry,
+  withTimeout,
+} from '@/lib/security/resilience';
 
 const VAGUE_REPLY_ONLY_PATTERN =
   /^(?:asap|soon(?:ish)?|tbd|to be decided|later|not sure|idk|don'?t know|no idea|flexible|whatever works|up to you|maybe|probably|depends|anytime|quickly|fast)[.!?\s]*$/i;
@@ -294,9 +300,14 @@ CLIENT EXTRA NOTE:
 ${ctx.clientNote?.trim() || '(none)'}`;
 }
 
-async function callGemini(ctx: ReplyResolutionContext) {
+async function callGemini(
+  ctx: ReplyResolutionContext,
+): Promise<{
+  outcome: { data: z.infer<typeof resolutionAiSchema>; provider: 'gemini' } | null;
+  lastTimeout: TimeoutError | null;
+}> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey) return { outcome: null, lastTimeout: null };
 
   const preferred =
     process.env.GEMINI_MODEL?.trim() || 'gemini-3.1-flash-lite-preview';
@@ -304,93 +315,145 @@ async function callGemini(ctx: ReplyResolutionContext) {
     new Set([preferred, 'gemini-3-flash-preview', 'gemini-flash-latest']),
   );
 
+  let lastTimeout: TimeoutError | null = null;
+
   for (const model of models) {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(18_000),
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: buildSystemPrompt() }],
-          },
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: buildUserPrompt(ctx) }],
+      const result = await withRetry(
+        () =>
+          withTimeout(
+            async (signal) => {
+              const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal,
+                body: JSON.stringify({
+                  systemInstruction: {
+                    parts: [{ text: buildSystemPrompt() }],
+                  },
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [{ text: buildUserPrompt(ctx) }],
+                    },
+                  ],
+                  generationConfig: {
+                    temperature: 0.1,
+                    responseMimeType: 'application/json',
+                  },
+                }),
+              });
+
+              if (!res.ok) {
+                throw new HttpStatusError(
+                  `Gemini reply resolution failed (${res.status})`,
+                  res.status,
+                );
+              }
+              const data = (await res.json()) as {
+                candidates?: Array<{
+                  content?: { parts?: Array<{ text?: string }> };
+                }>;
+              };
+              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (!text) return null;
+
+              const parsed = resolutionAiSchema.safeParse(extractJsonObject(text));
+              return parsed.success
+                ? { data: parsed.data, provider: 'gemini' as const }
+                : null;
             },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
+            15_000,
+            `gemini_resolve:${model}`,
+          ),
+        { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+      );
 
-      if (!res.ok) continue;
-      const data = (await res.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-      };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) continue;
-
-      const parsed = resolutionAiSchema.safeParse(extractJsonObject(text));
-      if (parsed.success) {
-        return { data: parsed.data, provider: 'gemini' as const };
+      if (result) return { outcome: result, lastTimeout: null };
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        lastTimeout = error;
       }
-    } catch {
       // Try next Gemini model or fall back to OpenRouter
     }
   }
 
-  return null;
+  return { outcome: null, lastTimeout };
 }
 
-async function callOpenRouter(ctx: ReplyResolutionContext) {
+async function callOpenRouter(
+  ctx: ReplyResolutionContext,
+): Promise<{
+  outcome: {
+    data: z.infer<typeof resolutionAiSchema>;
+    provider: 'openrouter';
+  } | null;
+  lastTimeout: TimeoutError | null;
+}> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-  if (!apiKey) return null;
+  if (!apiKey) return { outcome: null, lastTimeout: null };
 
   const preferred = process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free';
   try {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer':
-          process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000',
-        'X-Title': 'BriefReady',
-      },
-      signal: AbortSignal.timeout(22_000),
-      body: JSON.stringify({
-        model: preferred,
-        temperature: 0.1,
-        messages: [
-          { role: 'system', content: buildSystemPrompt() },
-          { role: 'user', content: buildUserPrompt(ctx) },
-        ],
-      }),
-    });
+    const result = await withRetry(
+      () =>
+        withTimeout(
+          async (signal) => {
+            const res = await fetch(
+              'https://openrouter.ai/api/v1/chat/completions',
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${apiKey}`,
+                  'Content-Type': 'application/json',
+                  'HTTP-Referer':
+                    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+                    'http://localhost:3000',
+                  'X-Title': 'BriefReady',
+                },
+                signal,
+                body: JSON.stringify({
+                  model: preferred,
+                  temperature: 0.1,
+                  messages: [
+                    { role: 'system', content: buildSystemPrompt() },
+                    { role: 'user', content: buildUserPrompt(ctx) },
+                  ],
+                }),
+              },
+            );
 
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
+            if (!res.ok) {
+              throw new HttpStatusError(
+                `OpenRouter reply resolution failed (${res.status})`,
+                res.status,
+              );
+            }
+            const data = (await res.json()) as {
+              choices?: Array<{ message?: { content?: string } }>;
+            };
+            const text = data.choices?.[0]?.message?.content;
+            if (!text) return null;
+
+            const parsed = resolutionAiSchema.safeParse(extractJsonObject(text));
+            return parsed.success
+              ? { data: parsed.data, provider: 'openrouter' as const }
+              : null;
+          },
+          20_000,
+          'openrouter_resolve',
+        ),
+      { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+    );
+
+    return { outcome: result, lastTimeout: null };
+  } catch (error) {
+    return {
+      outcome: null,
+      lastTimeout: error instanceof TimeoutError ? error : null,
     };
-    const text = data.choices?.[0]?.message?.content;
-    if (!text) return null;
-
-    const parsed = resolutionAiSchema.safeParse(extractJsonObject(text));
-    if (parsed.success) {
-      return { data: parsed.data, provider: 'openrouter' as const };
-    }
-  } catch {
-    return null;
   }
-
-  return null;
 }
 
 function buildDeterministicResolution(
@@ -539,11 +602,25 @@ function buildDeterministicResolution(
  */
 export async function resolveClientReply(
   ctx: ReplyResolutionContext,
+  opts?: { throwOnTimeout?: boolean },
 ): Promise<ResolvedReplyOutput> {
-  const aiOutcome =
-    (await callGemini(ctx)) ?? (await callOpenRouter(ctx)) ?? null;
+  const geminiRes = await callGemini(ctx);
+  let aiOutcome: {
+    data: z.infer<typeof resolutionAiSchema>;
+    provider: 'gemini' | 'openrouter';
+  } | null = geminiRes.outcome;
+  let timeoutEncountered = geminiRes.lastTimeout;
 
   if (!aiOutcome) {
+    const openRouterRes = await callOpenRouter(ctx);
+    aiOutcome = openRouterRes.outcome;
+    timeoutEncountered = openRouterRes.lastTimeout ?? timeoutEncountered;
+  }
+
+  if (!aiOutcome) {
+    if (opts?.throwOnTimeout && timeoutEncountered) {
+      throw timeoutEncountered;
+    }
     return buildDeterministicResolution(ctx);
   }
 

@@ -3,6 +3,12 @@ import {
   type AIAnalysisPayload,
   type RuleSignalReport,
 } from '@/lib/analyzer/types';
+import {
+  HttpStatusError,
+  TimeoutError,
+  withRetry,
+  withTimeout,
+} from '@/lib/security/resilience';
 
 function extractJsonObject(rawText: string): unknown {
   const cleaned = rawText
@@ -107,43 +113,63 @@ async function callGemini(
   for (const model of models) {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(18_000),
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: buildSystemPrompt() }],
-          },
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: buildUserPrompt(rawMessage, signals) }],
+      const parsed = await withRetry(
+        () =>
+          withTimeout(
+            async (signal) => {
+              const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal,
+                body: JSON.stringify({
+                  systemInstruction: {
+                    parts: [{ text: buildSystemPrompt() }],
+                  },
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [{ text: buildUserPrompt(rawMessage, signals) }],
+                    },
+                  ],
+                  generationConfig: {
+                    temperature: 0.1,
+                    responseMimeType: 'application/json',
+                  },
+                }),
+              });
+
+              if (!res.ok) {
+                throw new HttpStatusError(
+                  `Gemini analyze failed (${res.status})`,
+                  res.status,
+                );
+              }
+
+              const data = (await res.json()) as {
+                candidates?: Array<{
+                  content?: { parts?: Array<{ text?: string }> };
+                }>;
+              };
+              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (!text) return null;
+
+              const result = aiAnalysisPayloadSchema.safeParse(
+                extractJsonObject(text),
+              );
+              return result.success ? result.data : null;
             },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
+            15_000,
+            `gemini_analyze:${model}`,
+          ),
+        { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+      );
 
-      if (!res.ok) continue;
-
-      const data = (await res.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-      };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) continue;
-
-      const parsed = aiAnalysisPayloadSchema.safeParse(extractJsonObject(text));
-      if (parsed.success) {
-        return parsed.data;
+      if (parsed) return parsed;
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        console.warn(`Brief analyzer timeout on ${model}; falling back.`);
       }
-    } catch {
-      // Try next Gemini model or fall back to OpenRouter
+      // Try next Gemini model or fall back to OpenRouter / rules
     }
   }
 
@@ -162,40 +188,64 @@ async function callOpenRouter(
 
   for (const model of models) {
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer':
-            process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000',
-          'X-Title': 'BriefReady',
-        },
-        signal: AbortSignal.timeout(25_000),
-        body: JSON.stringify({
-          model,
-          temperature: 0.1,
-          messages: [
-            { role: 'system', content: buildSystemPrompt() },
-            { role: 'user', content: buildUserPrompt(rawMessage, signals) },
-          ],
-        }),
-      });
+      const parsed = await withRetry(
+        () =>
+          withTimeout(
+            async (signal) => {
+              const res = await fetch(
+                'https://openrouter.ai/api/v1/chat/completions',
+                {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer':
+                      process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+                      'http://localhost:3000',
+                    'X-Title': 'BriefReady',
+                  },
+                  signal,
+                  body: JSON.stringify({
+                    model,
+                    temperature: 0.1,
+                    messages: [
+                      { role: 'system', content: buildSystemPrompt() },
+                      { role: 'user', content: buildUserPrompt(rawMessage, signals) },
+                    ],
+                  }),
+                },
+              );
 
-      if (!res.ok) continue;
+              if (!res.ok) {
+                throw new HttpStatusError(
+                  `OpenRouter analyze failed (${res.status})`,
+                  res.status,
+                );
+              }
 
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const text = data.choices?.[0]?.message?.content;
-      if (!text) continue;
+              const data = (await res.json()) as {
+                choices?: Array<{ message?: { content?: string } }>;
+              };
+              const text = data.choices?.[0]?.message?.content;
+              if (!text) return null;
 
-      const parsed = aiAnalysisPayloadSchema.safeParse(extractJsonObject(text));
-      if (parsed.success) {
-        return parsed.data;
+              const result = aiAnalysisPayloadSchema.safeParse(
+                extractJsonObject(text),
+              );
+              return result.success ? result.data : null;
+            },
+            20_000,
+            `openrouter_analyze:${model}`,
+          ),
+        { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+      );
+
+      if (parsed) return parsed;
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        console.warn(`OpenRouter analyze timeout on ${model}; falling back to rules.`);
       }
-    } catch {
-      // Try next OpenRouter free model
+      // Fall back to deterministic rule engine
     }
   }
 
