@@ -40,6 +40,7 @@ export interface RoomVersion {
   sourceType: string;
   snapshotJson: BriefSnapshot;
   diffJson: BriefDiff | null;
+  integrityStatus?: 'verified' | 'tampered' | 'unsealed';
   createdAt: string;
 }
 
@@ -57,6 +58,7 @@ export interface RoomDocument {
   subtitle: string | null;
   sectionsJson: DocumentSection[];
   disclaimer: string | null;
+  integrityStatus?: 'verified' | 'tampered' | 'unsealed';
   createdAt: string;
 }
 

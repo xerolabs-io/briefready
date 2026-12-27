@@ -1,9 +1,10 @@
 'use client';
 
 import { Show, SignInButton } from '@clerk/nextjs';
-import { ArrowRight, Loader2, Sparkles } from 'lucide-react';
+import { Loader2, Sparkles, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { clearLocalSigningKey } from '@/lib/security/browser-signer';
 
 interface LandingHeroAuthCtaProps {
   clerkEnabled: boolean;
@@ -74,6 +75,7 @@ export function LandingDemoStartButton({
     const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
 
     try {
+      await clearLocalSigningKey().catch(() => undefined);
       const res = await fetch('/api/demo/start', {
         method: 'POST',
         signal: controller.signal,

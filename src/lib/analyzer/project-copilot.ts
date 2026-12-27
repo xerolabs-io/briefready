@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import type { CopilotArtifact } from '@/components/project/types';
+import {
+  HttpStatusError,
+  TimeoutError,
+  withRetry,
+  withTimeout,
+} from '@/lib/security/resilience';
 
 const questionItemInputSchema = z.union([
   z.string().trim().min(3).max(400),
@@ -374,31 +380,54 @@ async function callGeminiCopilot(
   for (const model of models) {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(25_000),
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
-          contents: [{ role: 'user', parts: [{ text: buildContextPrompt(ctx) }] }],
-          generationConfig: {
-            temperature: 0.3,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
+      const parsed = await withRetry(
+        () =>
+          withTimeout(
+            async (signal) => {
+              const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal,
+                body: JSON.stringify({
+                  systemInstruction: { parts: [{ text: buildSystemPrompt() }] },
+                  contents: [
+                    { role: 'user', parts: [{ text: buildContextPrompt(ctx) }] },
+                  ],
+                  generationConfig: {
+                    temperature: 0.3,
+                    responseMimeType: 'application/json',
+                  },
+                }),
+              });
 
-      if (!res.ok) continue;
+              if (!res.ok) {
+                throw new HttpStatusError(
+                  `Gemini copilot failed (${res.status})`,
+                  res.status,
+                );
+              }
 
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) continue;
+              const data = (await res.json()) as {
+                candidates?: Array<{
+                  content?: { parts?: Array<{ text?: string }> };
+                }>;
+              };
+              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (!text) return null;
 
-      const parsed = parseModelText(text);
+              return parseModelText(text);
+            },
+            20_000,
+            `gemini_copilot:${model}`,
+          ),
+        { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+      );
+
       if (parsed) return parsed;
-    } catch {
+    } catch (error) {
+      if (error instanceof TimeoutError) {
+        console.warn(`Copilot Gemini timeout on ${model}; trying fallback.`);
+      }
       // Try next model
     }
   }
@@ -414,36 +443,58 @@ async function callOpenRouterCopilot(
 
   const model = process.env.OPENROUTER_MODEL?.trim() || 'openrouter/free';
   try {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer':
-          process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000',
-        'X-Title': 'BriefReady',
-      },
-      signal: AbortSignal.timeout(25_000),
-      body: JSON.stringify({
-        model,
-        temperature: 0.3,
-        messages: [
-          { role: 'system', content: buildSystemPrompt() },
-          { role: 'user', content: buildContextPrompt(ctx) },
-        ],
-      }),
-    });
+    return await withRetry(
+      () =>
+        withTimeout(
+          async (signal) => {
+            const res = await fetch(
+              'https://openrouter.ai/api/v1/chat/completions',
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${apiKey}`,
+                  'Content-Type': 'application/json',
+                  'HTTP-Referer':
+                    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+                    'http://localhost:3000',
+                  'X-Title': 'BriefReady',
+                },
+                signal,
+                body: JSON.stringify({
+                  model,
+                  temperature: 0.3,
+                  messages: [
+                    { role: 'system', content: buildSystemPrompt() },
+                    { role: 'user', content: buildContextPrompt(ctx) },
+                  ],
+                }),
+              },
+            );
 
-    if (!res.ok) return null;
+            if (!res.ok) {
+              throw new HttpStatusError(
+                `OpenRouter copilot failed (${res.status})`,
+                res.status,
+              );
+            }
 
-    const data = (await res.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const text = data.choices?.[0]?.message?.content;
-    if (!text) return null;
+            const data = (await res.json()) as {
+              choices?: Array<{ message?: { content?: string } }>;
+            };
+            const text = data.choices?.[0]?.message?.content;
+            if (!text) return null;
 
-    return parseModelText(text);
-  } catch {
+            return parseModelText(text);
+          },
+          22_000,
+          'openrouter_copilot',
+        ),
+      { maxAttempts: 2, baseDelayMs: 300, maxDelayMs: 1_000 },
+    );
+  } catch (error) {
+    if (error instanceof TimeoutError) {
+      console.warn('Copilot OpenRouter timed out; using deterministic fallback.');
+    }
     return null;
   }
 }

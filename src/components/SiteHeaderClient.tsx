@@ -10,6 +10,7 @@ import {
   Map,
   Menu,
   Shield,
+  ShieldCheck,
   Sparkles,
   Tag,
   User,
@@ -18,6 +19,8 @@ import {
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { ReauthRequiredBanner } from '@/components/security/ReauthRequiredBanner';
+import { SecurityKeyModal } from '@/components/security/SecurityKeyModal';
 import {
   getClerkThemeVariables,
   useIsDarkTheme,
@@ -121,6 +124,7 @@ function HeaderMarkup({
   clerkEnabled: boolean;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [activeHomeSection, setActiveHomeSection] =
     useState<HomeSectionId>('home');
 
@@ -366,10 +370,21 @@ function HeaderMarkup({
             })}
 
             {isSignedIn && (
-              <NavbarUserPill
-                clerkEnabled={clerkEnabled}
-                isClerkSignedIn={isClerkSignedIn}
-              />
+              <>
+                <NavbarUserPill
+                  clerkEnabled={clerkEnabled}
+                  isClerkSignedIn={isClerkSignedIn}
+                />
+                <button
+                  type="button"
+                  onClick={() => setSecurityModalOpen(true)}
+                  title="Browser Security Keys"
+                  aria-label="Manage browser security keys"
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--t-text-secondary,var(--text-muted))] transition-colors duration-150 hover:bg-[var(--bg-card)] hover:text-[var(--t-text-strong,var(--text-main))] cursor-pointer"
+                >
+                  <ShieldCheck className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              </>
             )}
           </nav>
 
@@ -441,12 +456,23 @@ function HeaderMarkup({
             })}
 
             {isSignedIn ? (
-              <div className="mt-1 border-t border-[var(--border-subtle)] pt-2">
+              <div className="mt-1 space-y-1 border-t border-[var(--border-subtle)] pt-2">
                 <NavbarUserPill
                   clerkEnabled={clerkEnabled}
                   isClerkSignedIn={isClerkSignedIn}
                   mobile
                 />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setSecurityModalOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-medium text-[var(--t-text-secondary,var(--text-muted))] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--t-text-strong,var(--text-main))] cursor-pointer"
+                >
+                  <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Security Keys</span>
+                </button>
               </div>
             ) : (
               <Link
@@ -463,6 +489,21 @@ function HeaderMarkup({
               </Link>
             )}
           </div>
+        )}
+
+        {isSignedIn && (
+          <ReauthRequiredBanner
+            isSignedIn={isSignedIn}
+            isClerkSignedIn={isClerkSignedIn}
+            clerkEnabled={clerkEnabled}
+          />
+        )}
+
+        {isSignedIn && securityModalOpen && (
+          <SecurityKeyModal
+            open
+            onClose={() => setSecurityModalOpen(false)}
+          />
         )}
       </div>
     </div>

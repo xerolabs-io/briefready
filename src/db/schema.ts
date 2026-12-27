@@ -153,6 +153,7 @@ export const briefVersions = pgTable(
     sourceType: text('source_type').notNull(),
     snapshotJson: jsonb('snapshot_json').$type<BriefSnapshot>().notNull(),
     diffJson: jsonb('diff_json').$type<BriefDiff | null>(),
+    integritySig: text('integrity_sig'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -223,6 +224,7 @@ export const clarificationLinks = pgTable(
     status: text('status').notNull().default('active'),
     introMessage: text('intro_message').notNull(),
     clientNote: text('client_note'),
+    integritySig: text('integrity_sig'),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -376,6 +378,9 @@ export const workerJobs = pgTable(
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
     lastError: text('last_error'),
     workerId: text('worker_id'),
+    nextRunAt: timestamp('next_run_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -387,7 +392,7 @@ export const workerJobs = pgTable(
     index('worker_jobs_project_id_idx').on(table.projectId),
     index('worker_jobs_link_id_idx').on(table.linkId),
     index('worker_jobs_pending_idx')
-      .on(table.createdAt)
+      .on(table.nextRunAt, table.createdAt)
       .where(sql`${table.status} = 'pending'`),
     check(
       'worker_jobs_type_check',
@@ -457,7 +462,7 @@ export const activityEvents = pgTable(
     index('activity_events_project_idx').on(table.projectId),
     check(
       'activity_events_type_check',
-      sql`${table.eventType} in ('project_created', 'gaps_flagged', 'link_generated', 'client_replied', 'version_updated', 'task_unblocked', 'task_completed', 'scope_committed')`,
+      sql`${table.eventType} in ('project_created', 'gaps_flagged', 'link_generated', 'client_replied', 'version_updated', 'task_unblocked', 'task_completed', 'scope_committed', 'security_key_enrolled', 'security_key_revoked')`,
     ),
   ],
 );
@@ -483,6 +488,7 @@ export const projectDocuments = pgTable(
     subtitle: text('subtitle'),
     sectionsJson: jsonb('sections_json').$type<DocumentSection[]>().notNull(),
     disclaimer: text('disclaimer'),
+    integritySig: text('integrity_sig'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -502,6 +508,72 @@ export const projectDocuments = pgTable(
   ],
 );
 
+export const rateLimitBuckets = pgTable(
+  'rate_limit_buckets',
+  {
+    bucketKey: text('bucket_key').primaryKey(),
+    millitokens: integer('millitokens').notNull(),
+    maxMillitokens: integer('max_millitokens').notNull(),
+    refillPerSecMt: integer('refill_per_sec_mt').notNull(),
+    lastRefillAt: timestamp('last_refill_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    index('rate_limit_buckets_expires_idx').on(table.expiresAt),
+    check('rate_limit_millitokens_check', sql`${table.millitokens} >= 0`),
+  ],
+);
+
+export const workspaceSigningKeys = pgTable(
+  'workspace_signing_keys',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    actorScope: text('actor_scope').notNull(),
+    publicKeySpki: text('public_key_spki').notNull(),
+    keyFingerprint: text('key_fingerprint').notNull(),
+    deviceLabel: text('device_label').notNull().default('Browser'),
+    status: text('status').notNull().default('active'),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedSessionId: text('revoked_session_id'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('workspace_signing_keys_ws_actor_idx').on(
+      table.workspaceId,
+      table.actorScope,
+      table.status,
+    ),
+    uniqueIndex('workspace_signing_keys_ws_fp_uidx').on(
+      table.workspaceId,
+      table.keyFingerprint,
+    ),
+    check(
+      'workspace_signing_keys_status_check',
+      sql`${table.status} in ('active', 'revoked')`,
+    ),
+  ],
+);
+
+export const signatureNonces = pgTable(
+  'signature_nonces',
+  {
+    nonceHash: text('nonce_hash').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [index('signature_nonces_expires_idx').on(table.expiresAt)],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type BriefVersion = typeof briefVersions.$inferSelect;
@@ -514,3 +586,6 @@ export type ProjectMessage = typeof projectMessages.$inferSelect;
 export type ActivityEvent = typeof activityEvents.$inferSelect;
 export type ProjectDocument = typeof projectDocuments.$inferSelect;
 export type WorkspaceNote = typeof workspaceNotes.$inferSelect;
+export type RateLimitBucket = typeof rateLimitBuckets.$inferSelect;
+export type WorkspaceSigningKey = typeof workspaceSigningKeys.$inferSelect;
+export type SignatureNonce = typeof signatureNonces.$inferSelect;

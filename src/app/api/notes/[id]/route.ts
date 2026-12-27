@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { WorkspaceNoteRow } from '@/components/tasks/types';
 import { getDb } from '@/db';
 import { projects, workspaceNotes } from '@/db/schema';
-import { getWorkspaceContext } from '@/lib/workspace';
+import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
 
@@ -27,18 +28,20 @@ export async function PATCH(
   request: NextRequest,
   ctx: RouteContext<'/api/notes/[id]'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+    readJsonBody: true,
+    maxBodyBytes: 48 * 1024,
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, parsed: rawBody, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
     return Response.json({ error: 'Invalid note ID' }, { status: 400 });
   }
 
-  const body = await request.json().catch(() => null);
-  const parsed = patchNoteSchema.safeParse(body);
+  const parsed = patchNoteSchema.safeParse(rawBody);
   if (!parsed.success) {
     return Response.json(
       { error: 'Invalid note update', details: parsed.error.flatten() },
@@ -119,17 +122,18 @@ export async function PATCH(
     updatedAtIso: updated.updatedAt.toISOString(),
   };
 
-  return Response.json({ note });
+  return withRateLimitHeaders(Response.json({ note }), rateLimit);
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   ctx: RouteContext<'/api/notes/[id]'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
@@ -151,5 +155,5 @@ export async function DELETE(
     return Response.json({ error: 'Note not found' }, { status: 404 });
   }
 
-  return Response.json({ deletedId: id });
+  return withRateLimitHeaders(Response.json({ deletedId: id }), rateLimit);
 }

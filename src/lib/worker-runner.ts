@@ -9,19 +9,28 @@ import {
   projectMessages,
   projects,
   tasks,
+  workerJobs,
   type BriefDiff,
   type BriefSnapshot,
   type WorkerJob,
 } from '@/db/schema';
+import {
+  analyzeClientMessage,
+} from '@/lib/analyzer/analyze-brief';
 import {
   resolveClientReply,
   type ReplyResolutionContext,
 } from '@/lib/analyzer/resolve-reply';
 import { computePriorityAndRisk, scanMessageSignals } from '@/lib/analyzer/rules';
 import { newId } from '@/lib/ids';
+import { signBriefVersion } from '@/lib/security/integrity';
+import { TimeoutError, withTimeout } from '@/lib/security/resilience';
 import { completeWorkerJob, failWorkerJob } from '@/lib/worker-queue';
 
-async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
+async function executeResolveClientReplyJob(
+  job: WorkerJob,
+  signal?: AbortSignal,
+): Promise<void> {
   if (!job.linkId) {
     throw new Error('resolve_client_reply job is missing linkId');
   }
@@ -101,10 +110,41 @@ async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
     })),
   };
 
-  // Run AI + deterministic resolution outside DB transaction locks
-  const resolution = await resolveClientReply(context);
+  // Run AI + deterministic resolution outside DB transaction locks;
+  // timeouts throw explicitly so failed worker jobs log & re-queue cleanly.
+  const resolution = await resolveClientReply(context, {
+    throwOnTimeout: true,
+    signal,
+  });
+
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new TimeoutError('worker_job:resolve_client_reply', 45_000);
+  }
 
   await db.transaction(async (tx) => {
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : new TimeoutError('worker_job:resolve_client_reply', 45_000);
+    }
+
+    const [activeLock] = await tx
+      .select({ id: workerJobs.id })
+      .from(workerJobs)
+      .where(
+        and(
+          eq(workerJobs.id, job.id),
+          eq(workerJobs.status, 'processing'),
+          job.workerId ? eq(workerJobs.workerId, job.workerId) : sql`true`,
+        ),
+      )
+      .for('update')
+      .limit(1);
+
+    if (!activeLock) return;
+
     const [latestProject] = await tx
       .select()
       .from(projects)
@@ -346,6 +386,14 @@ async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
       })
       .where(eq(projects.id, project.id));
 
+    const integritySig = signBriefVersion({
+      projectId: project.id,
+      versionNumber: nextVersion,
+      sourceType: 'client_link_reply',
+      snapshotJson: snapshot,
+      diffJson: diff,
+    });
+
     await tx.insert(briefVersions).values({
       id: newId(),
       projectId: project.id,
@@ -353,6 +401,7 @@ async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
       sourceType: 'client_link_reply',
       snapshotJson: snapshot,
       diffJson: diff,
+      integritySig,
       createdAt: now,
     });
 
@@ -394,14 +443,223 @@ async function executeResolveClientReplyJob(job: WorkerJob): Promise<void> {
   });
 }
 
-export async function processWorkerJob(job: WorkerJob): Promise<void> {
-  if (job.jobType === 'resolve_client_reply') {
-    await executeResolveClientReplyJob(job);
-    return;
+async function executeAnalyzeBriefJob(
+  job: WorkerJob,
+  signal?: AbortSignal,
+): Promise<void> {
+  const db = getDb();
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, job.projectId))
+    .limit(1);
+
+  if (!project) return;
+
+  const analysis = await analyzeClientMessage({
+    rawMessage: project.rawMessage,
+    clientName: project.clientName,
+    title: project.title,
+    signal,
+  });
+
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new TimeoutError('worker_job:analyze_brief', 45_000);
   }
 
-  // 'analyze_brief' jobs are currently handled synchronously on creation;
-  // claiming and completing ensures backwards compatibility for queued rows.
+  await db.transaction(async (tx) => {
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : new TimeoutError('worker_job:analyze_brief', 45_000);
+    }
+
+    const [activeLock] = await tx
+      .select({ id: workerJobs.id })
+      .from(workerJobs)
+      .where(
+        and(
+          eq(workerJobs.id, job.id),
+          eq(workerJobs.status, 'processing'),
+          job.workerId ? eq(workerJobs.workerId, job.workerId) : sql`true`,
+        ),
+      )
+      .for('update')
+      .limit(1);
+
+    if (!activeLock) return;
+
+    const [latestProject] = await tx
+      .select()
+      .from(projects)
+      .where(eq(projects.id, project.id))
+      .limit(1);
+    if (!latestProject) return;
+
+    const existingItems = await tx
+      .select()
+      .from(briefItems)
+      .where(eq(briefItems.projectId, project.id));
+
+    const existingByFieldKey = new Map<string, (typeof existingItems)[number]>();
+    for (const item of existingItems) {
+      if (item.fieldKey) existingByFieldKey.set(item.fieldKey, item);
+    }
+
+    const nextVersion = latestProject.currentVersion + 1;
+    const now = new Date();
+    const diff: BriefDiff = {
+      flippedToConfirmed: [],
+      added: [],
+      changed: [],
+      dropped: [],
+    };
+    let maxSort = existingItems.reduce(
+      (max, item) => Math.max(max, item.sortOrder),
+      0,
+    );
+
+    for (const item of analysis.items) {
+      const existing = item.fieldKey
+        ? existingByFieldKey.get(item.fieldKey)
+        : undefined;
+      if (existing) {
+        if (existing.isLockedByFreelancer) continue;
+        if (existing.value !== item.value || existing.status !== item.status) {
+          await tx
+            .update(briefItems)
+            .set({
+              value: item.value,
+              status: item.status,
+              verbatimQuote: item.verbatimQuote ?? existing.verbatimQuote,
+              quoteStart: item.quoteStart ?? existing.quoteStart,
+              quoteEnd: item.quoteEnd ?? existing.quoteEnd,
+              resolvedInVersion:
+                item.status === 'confirmed'
+                  ? nextVersion
+                  : existing.resolvedInVersion,
+              updatedAt: now,
+            })
+            .where(eq(briefItems.id, existing.id));
+
+          if (existing.status !== 'confirmed' && item.status === 'confirmed') {
+            diff.flippedToConfirmed.push({
+              itemId: existing.id,
+              label: existing.label,
+              previousValue: existing.value,
+              newValue: item.value,
+            });
+          } else {
+            diff.changed.push({
+              itemId: existing.id,
+              label: existing.label,
+              previousValue: existing.value,
+              newValue: item.value,
+            });
+          }
+        }
+      } else {
+        maxSort += 1;
+        const newItemId = newId();
+        await tx.insert(briefItems).values({
+          id: newItemId,
+          projectId: project.id,
+          category: item.category,
+          fieldKey: item.fieldKey,
+          label: item.label,
+          value: item.value,
+          status: item.status,
+          verbatimQuote: item.verbatimQuote,
+          quoteStart: item.quoteStart,
+          quoteEnd: item.quoteEnd,
+          isLockedByFreelancer: false,
+          resolvedInVersion: item.status === 'confirmed' ? nextVersion : null,
+          sortOrder: maxSort,
+        });
+        diff.added.push({
+          itemId: newItemId,
+          label: item.label,
+          status: item.status,
+          value: item.value,
+        });
+      }
+    }
+
+    const refreshedItems = await tx
+      .select()
+      .from(briefItems)
+      .where(eq(briefItems.projectId, project.id))
+      .orderBy(asc(briefItems.sortOrder));
+
+    const snapshot: BriefSnapshot = {
+      summary: analysis.summary,
+      deadlineText: analysis.deadlineText,
+      budgetText: analysis.budgetText,
+      estimatedHoursMin: analysis.estimatedHoursMin,
+      estimatedHoursMax: analysis.estimatedHoursMax,
+      items: refreshedItems.map((i) => ({
+        id: i.id,
+        category: i.category,
+        fieldKey: i.fieldKey,
+        label: i.label,
+        value: i.value,
+        status: i.status as 'confirmed' | 'unclear' | 'missing',
+        verbatimQuote: i.verbatimQuote,
+      })),
+    };
+
+    const integritySig = signBriefVersion({
+      projectId: project.id,
+      versionNumber: nextVersion,
+      sourceType: 'initial_analysis',
+      snapshotJson: snapshot,
+      diffJson: diff,
+    });
+
+    await tx
+      .update(projects)
+      .set({
+        summary: analysis.summary,
+        deadlineText: analysis.deadlineText,
+        budgetText: analysis.budgetText,
+        priorityScore: analysis.priorityScore,
+        riskLevel: analysis.riskLevel,
+        currentVersion: nextVersion,
+        lastAnalyzedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(projects.id, project.id));
+
+    await tx.insert(briefVersions).values({
+      id: newId(),
+      projectId: project.id,
+      versionNumber: nextVersion,
+      sourceType: 'initial_analysis',
+      snapshotJson: snapshot,
+      diffJson: diff,
+      integritySig,
+      createdAt: now,
+    });
+  });
+}
+
+export async function processWorkerJob(job: WorkerJob): Promise<void> {
+  await withTimeout(
+    async (signal) => {
+      if (job.jobType === 'resolve_client_reply') {
+        await executeResolveClientReplyJob(job, signal);
+        return;
+      }
+
+      if (job.jobType === 'analyze_brief') {
+        await executeAnalyzeBriefJob(job, signal);
+      }
+    },
+    45_000,
+    `worker_job:${job.jobType}`,
+  );
 }
 
 /**
@@ -412,7 +670,7 @@ export async function processWorkerJob(job: WorkerJob): Promise<void> {
 export async function processClaimedWorkerJobById(
   jobId: string,
   workerId: string,
-): Promise<'completed' | 'skipped' | 'failed'> {
+): Promise<'completed' | 'skipped' | 'pending_retry' | 'failed'> {
   const db = getDb();
 
   const claimed = await db.execute<WorkerJob>(sql`
@@ -436,6 +694,7 @@ export async function processClaimedWorkerJobById(
       payload,
       last_error as "lastError",
       worker_id as "workerId",
+      next_run_at as "nextRunAt",
       locked_at as "lockedAt",
       completed_at as "completedAt",
       created_at as "createdAt"
@@ -452,7 +711,8 @@ export async function processClaimedWorkerJobById(
     return 'completed';
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Worker job failed';
-    await failWorkerJob(job.id, message);
-    return 'failed';
+    console.error(`Worker job ${job.id} (${job.jobType}) failed:`, error);
+    const nextState = await failWorkerJob(job.id, message);
+    return nextState === 'pending' ? 'pending_retry' : 'failed';
   }
 }

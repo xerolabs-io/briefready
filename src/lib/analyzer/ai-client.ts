@@ -3,6 +3,12 @@ import {
   type AIAnalysisPayload,
   type RuleSignalReport,
 } from '@/lib/analyzer/types';
+import {
+  HttpStatusError,
+  TimeoutError,
+  withRetry,
+  withTimeout,
+} from '@/lib/security/resilience';
 
 function extractJsonObject(rawText: string): unknown {
   const cleaned = rawText
@@ -94,6 +100,7 @@ function buildUserPrompt(rawMessage: string, signals: RuleSignalReport): string 
 async function callGemini(
   rawMessage: string,
   signals: RuleSignalReport,
+  parentSignal?: AbortSignal,
 ): Promise<AIAnalysisPayload | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
@@ -107,43 +114,72 @@ async function callGemini(
   for (const model of models) {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(18_000),
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: buildSystemPrompt() }],
-          },
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: buildUserPrompt(rawMessage, signals) }],
+      const parsed = await withRetry(
+        () =>
+          withTimeout(
+            async (signal) => {
+              const res = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                signal,
+                body: JSON.stringify({
+                  systemInstruction: {
+                    parts: [{ text: buildSystemPrompt() }],
+                  },
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [{ text: buildUserPrompt(rawMessage, signals) }],
+                    },
+                  ],
+                  generationConfig: {
+                    temperature: 0.1,
+                    responseMimeType: 'application/json',
+                  },
+                }),
+              });
+
+              if (!res.ok) {
+                throw new HttpStatusError(
+                  `Gemini analyze failed (${res.status})`,
+                  res.status,
+                );
+              }
+
+              const data = (await res.json()) as {
+                candidates?: Array<{
+                  content?: { parts?: Array<{ text?: string }> };
+                }>;
+              };
+              const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (!text) return null;
+
+              const result = aiAnalysisPayloadSchema.safeParse(
+                extractJsonObject(text),
+              );
+              return result.success ? result.data : null;
             },
-          ],
-          generationConfig: {
-            temperature: 0.1,
-            responseMimeType: 'application/json',
-          },
-        }),
-      });
+            15_000,
+            `gemini_analyze:${model}`,
+            parentSignal,
+          ),
+        {
+          maxAttempts: 2,
+          baseDelayMs: 300,
+          maxDelayMs: 1_000,
+          signal: parentSignal,
+        },
+      );
 
-      if (!res.ok) continue;
-
-      const data = (await res.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-      };
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) continue;
-
-      const parsed = aiAnalysisPayloadSchema.safeParse(extractJsonObject(text));
-      if (parsed.success) {
-        return parsed.data;
+      if (parsed) return parsed;
+    } catch (error) {
+      if (parentSignal?.aborted) {
+        throw parentSignal.reason instanceof Error ? parentSignal.reason : error;
       }
-    } catch {
-      // Try next Gemini model or fall back to OpenRouter
+      if (error instanceof TimeoutError) {
+        console.warn(`Brief analyzer timeout on ${model}; falling back.`);
+      }
+      // Try next Gemini model or fall back to OpenRouter / rules
     }
   }
 
@@ -153,6 +189,7 @@ async function callGemini(
 async function callOpenRouter(
   rawMessage: string,
   signals: RuleSignalReport,
+  parentSignal?: AbortSignal,
 ): Promise<AIAnalysisPayload | null> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!apiKey) return null;
@@ -162,40 +199,73 @@ async function callOpenRouter(
 
   for (const model of models) {
     try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer':
-            process.env.NEXT_PUBLIC_APP_URL?.trim() || 'http://localhost:3000',
-          'X-Title': 'BriefReady',
+      const parsed = await withRetry(
+        () =>
+          withTimeout(
+            async (signal) => {
+              const res = await fetch(
+                'https://openrouter.ai/api/v1/chat/completions',
+                {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer':
+                      process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+                      'http://localhost:3000',
+                    'X-Title': 'BriefReady',
+                  },
+                  signal,
+                  body: JSON.stringify({
+                    model,
+                    temperature: 0.1,
+                    messages: [
+                      { role: 'system', content: buildSystemPrompt() },
+                      { role: 'user', content: buildUserPrompt(rawMessage, signals) },
+                    ],
+                  }),
+                },
+              );
+
+              if (!res.ok) {
+                throw new HttpStatusError(
+                  `OpenRouter analyze failed (${res.status})`,
+                  res.status,
+                );
+              }
+
+              const data = (await res.json()) as {
+                choices?: Array<{ message?: { content?: string } }>;
+              };
+              const text = data.choices?.[0]?.message?.content;
+              if (!text) return null;
+
+              const result = aiAnalysisPayloadSchema.safeParse(
+                extractJsonObject(text),
+              );
+              return result.success ? result.data : null;
+            },
+            20_000,
+            `openrouter_analyze:${model}`,
+            parentSignal,
+          ),
+        {
+          maxAttempts: 2,
+          baseDelayMs: 300,
+          maxDelayMs: 1_000,
+          signal: parentSignal,
         },
-        signal: AbortSignal.timeout(25_000),
-        body: JSON.stringify({
-          model,
-          temperature: 0.1,
-          messages: [
-            { role: 'system', content: buildSystemPrompt() },
-            { role: 'user', content: buildUserPrompt(rawMessage, signals) },
-          ],
-        }),
-      });
+      );
 
-      if (!res.ok) continue;
-
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const text = data.choices?.[0]?.message?.content;
-      if (!text) continue;
-
-      const parsed = aiAnalysisPayloadSchema.safeParse(extractJsonObject(text));
-      if (parsed.success) {
-        return parsed.data;
+      if (parsed) return parsed;
+    } catch (error) {
+      if (parentSignal?.aborted) {
+        throw parentSignal.reason instanceof Error ? parentSignal.reason : error;
       }
-    } catch {
-      // Try next OpenRouter free model
+      if (error instanceof TimeoutError) {
+        console.warn(`OpenRouter analyze timeout on ${model}; falling back to rules.`);
+      }
+      // Fall back to deterministic rule engine
     }
   }
 
@@ -205,16 +275,17 @@ async function callOpenRouter(
 export async function generateStructuredBriefAnalysis(
   rawMessage: string,
   signals: RuleSignalReport,
+  parentSignal?: AbortSignal,
 ): Promise<{
   payload: AIAnalysisPayload;
   provider: 'gemini' | 'openrouter';
 } | null> {
-  const geminiResult = await callGemini(rawMessage, signals);
+  const geminiResult = await callGemini(rawMessage, signals, parentSignal);
   if (geminiResult) {
     return { payload: geminiResult, provider: 'gemini' };
   }
 
-  const openRouterResult = await callOpenRouter(rawMessage, signals);
+  const openRouterResult = await callOpenRouter(rawMessage, signals, parentSignal);
   if (openRouterResult) {
     return { payload: openRouterResult, provider: 'openrouter' };
   }

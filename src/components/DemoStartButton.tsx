@@ -2,6 +2,7 @@
 
 import { ArrowRight, Loader2, Sparkles } from 'lucide-react';
 import { useState } from 'react';
+import { clearLocalSigningKey } from '@/lib/security/browser-signer';
 
 interface DemoStartButtonProps {
   label?: string;
@@ -25,6 +26,7 @@ export function DemoStartButton({
     const timeoutId = window.setTimeout(() => controller.abort(), 20_000);
 
     try {
+      await clearLocalSigningKey().catch(() => undefined);
       const res = await fetch('/api/demo/start', {
         method: 'POST',
         signal: controller.signal,

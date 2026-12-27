@@ -17,7 +17,16 @@ import {
 } from '@/db/schema';
 import { computePriorityAndRisk, scanMessageSignals } from '@/lib/analyzer/rules';
 import { newClarificationToken, newId } from '@/lib/ids';
-import { getWorkspaceContext } from '@/lib/workspace';
+import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import {
+  signBriefVersion,
+  signClarificationLink,
+} from '@/lib/security/integrity';
+import {
+  annotateDocumentIntegrity,
+  annotateVersionIntegrity,
+} from '@/lib/security/integrity-views';
+import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
 
@@ -161,26 +170,27 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
   return {
     project,
     items,
-    versions,
+    versions: versions.map(annotateVersionIntegrity),
     links: links.map((link) => ({
       ...link,
       questions: questions.filter((q) => q.linkId === link.id),
     })),
     tasks: projectTasks,
     messages,
-    documents,
+    documents: documents.map(annotateDocumentIntegrity),
     committedHoursElsewhere,
   };
 }
 
 export async function GET(
-  _req: NextRequest,
+  request: NextRequest,
   ctx: RouteContext<'/api/projects/[id]'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
@@ -192,31 +202,36 @@ export async function GET(
     return Response.json({ error: 'Project not found' }, { status: 404 });
   }
 
-  return Response.json({
-    ...detail,
-    workspace: {
-      weeklyCapacityHours: workspaceCtx.workspace.weeklyCapacityHours,
-      mode: workspaceCtx.mode,
-    },
-  });
+  return withRateLimitHeaders(
+    Response.json({
+      ...detail,
+      workspace: {
+        weeklyCapacityHours: workspaceCtx.workspace.weeklyCapacityHours,
+        mode: workspaceCtx.mode,
+      },
+    }),
+    rateLimit,
+  );
 }
 
 export async function PATCH(
   request: NextRequest,
   ctx: RouteContext<'/api/projects/[id]'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+    readJsonBody: true,
+    maxBodyBytes: 64 * 1024,
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, parsed: rawBody, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
     return Response.json({ error: 'Invalid project ID' }, { status: 400 });
   }
 
-  const body = await request.json().catch(() => null);
-  const parsed = patchProjectSchema.safeParse(body);
+  const parsed = patchProjectSchema.safeParse(rawBody);
   if (!parsed.success) {
     return Response.json(
       { error: 'Invalid update payload', details: parsed.error.flatten() },
@@ -313,16 +328,34 @@ export async function PATCH(
     }
 
     if (parsed.data.introEdit) {
-      await tx
-        .update(clarificationLinks)
-        .set({ introMessage: parsed.data.introEdit.introMessage })
+      const [existingIntroLink] = await tx
+        .select()
+        .from(clarificationLinks)
         .where(
           and(
             eq(clarificationLinks.id, parsed.data.introEdit.linkId),
             eq(clarificationLinks.projectId, id),
             inArray(clarificationLinks.status, ['draft', 'active']),
           ),
-        );
+        )
+        .limit(1);
+
+      if (existingIntroLink) {
+        const nextIntro = parsed.data.introEdit.introMessage;
+        await tx
+          .update(clarificationLinks)
+          .set({
+            introMessage: nextIntro,
+            integritySig: signClarificationLink({
+              id: existingIntroLink.id,
+              projectId: id,
+              token: existingIntroLink.token,
+              roundNumber: existingIntroLink.roundNumber,
+              introMessage: nextIntro,
+            }),
+          })
+          .where(eq(clarificationLinks.id, existingIntroLink.id));
+      }
     }
 
     if (parsed.data.questionAdd) {
@@ -338,15 +371,25 @@ export async function PATCH(
 
       if (!targetLink || targetLink.status === 'submitted' || targetLink.status === 'expired') {
         const nextRound = (existingLinks[0]?.roundNumber ?? 0) + 1;
+        const newLinkId = newId();
+        const newToken = newClarificationToken();
+        const newIntro = `Hi ${existing.clientName} — thanks for your time on "${existing.title}". Could you clarify these details?`;
         const [created] = await tx
           .insert(clarificationLinks)
           .values({
-            id: newId(),
+            id: newLinkId,
             projectId: id,
-            token: newClarificationToken(),
+            token: newToken,
             roundNumber: nextRound,
             status: 'draft',
-            introMessage: `Hi ${existing.clientName} — thanks for your time on "${existing.title}". Could you clarify these details?`,
+            introMessage: newIntro,
+            integritySig: signClarificationLink({
+              id: newLinkId,
+              projectId: id,
+              token: newToken,
+              roundNumber: nextRound,
+              introMessage: newIntro,
+            }),
             expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
           })
           .returning();
@@ -430,13 +473,23 @@ export async function PATCH(
       );
       if (!hasDraftOrActive) {
         const nextRound = (existingLinks[0]?.roundNumber ?? 0) + 1;
+        const newLinkId = newId();
+        const newToken = newClarificationToken();
+        const newIntro = `Hi ${existing.clientName} — thanks for the earlier details on "${existing.title}". Could you clarify one or two follow-up points?`;
         await tx.insert(clarificationLinks).values({
-          id: newId(),
+          id: newLinkId,
           projectId: id,
-          token: newClarificationToken(),
+          token: newToken,
           roundNumber: nextRound,
           status: 'draft',
-          introMessage: `Hi ${existing.clientName} — thanks for the earlier details on "${existing.title}". Could you clarify one or two follow-up points?`,
+          introMessage: newIntro,
+          integritySig: signClarificationLink({
+            id: newLinkId,
+            projectId: id,
+            token: newToken,
+            roundNumber: nextRound,
+            introMessage: newIntro,
+          }),
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         });
       }
@@ -456,6 +509,7 @@ export async function PATCH(
 
       if (target && target.status === 'draft') {
         const now = new Date();
+        const activeToken = target.token || newClarificationToken();
         const qs = await tx
           .select({ id: clarificationQuestions.id })
           .from(clarificationQuestions)
@@ -465,7 +519,14 @@ export async function PATCH(
           .update(clarificationLinks)
           .set({
             status: 'active',
-            token: target.token || newClarificationToken(),
+            token: activeToken,
+            integritySig: signClarificationLink({
+              id: target.id,
+              projectId: id,
+              token: activeToken,
+              roundNumber: target.roundNumber,
+              introMessage: target.introMessage,
+            }),
             expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
           })
           .where(eq(clarificationLinks.id, target.id));
@@ -626,6 +687,13 @@ export async function PATCH(
           sourceType: 'manual_edit',
           snapshotJson: snapshot,
           diffJson: diff,
+          integritySig: signBriefVersion({
+            projectId: id,
+            versionNumber: nextVersion,
+            sourceType: 'manual_edit',
+            snapshotJson: snapshot,
+            diffJson: diff,
+          }),
         });
 
         await tx.insert(activityEvents).values({
@@ -657,17 +725,18 @@ export async function PATCH(
   });
 
   const detail = await loadScopedProjectDetail(workspaceCtx.workspace.id, id);
-  return Response.json(detail);
+  return withRateLimitHeaders(Response.json(detail), rateLimit);
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  request: NextRequest,
   ctx: RouteContext<'/api/projects/[id]'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
@@ -689,5 +758,8 @@ export async function DELETE(
     return Response.json({ error: 'Project not found' }, { status: 404 });
   }
 
-  return Response.json({ ok: true, deletedId: id });
+  return withRateLimitHeaders(
+    Response.json({ ok: true, deletedId: id }),
+    rateLimit,
+  );
 }

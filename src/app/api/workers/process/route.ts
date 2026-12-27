@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { isDatabaseConfigured } from '@/db';
+import { TimeoutError } from '@/lib/security/resilience';
 import {
   claimNextWorkerJob,
   completeWorkerJob,
@@ -24,8 +25,8 @@ function isAuthorizedWorkerRequest(request: Request): boolean {
 
 /**
  * Neon-backed background worker endpoint.
- * Claims one pending job with FOR UPDATE SKIP LOCKED and processes it.
- * Part 2/3 will attach the AI analysis and client-reply auto-resolution processors here.
+ * Reclaims stale timed-out locks, claims one pending job via FOR UPDATE SKIP LOCKED,
+ * throws/logs timeouts, and schedules failed retries behind healthy tasks.
  */
 export async function POST(request: Request) {
   if (!isAuthorizedWorkerRequest(request)) {
@@ -56,10 +57,18 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Worker job failed';
-    await failWorkerJob(job.id, message);
+    console.error(`Worker job ${job.id} (${job.jobType}) failed:`, error);
+    const nextState = await failWorkerJob(job.id, message);
+    const statusCode = error instanceof TimeoutError ? 504 : 500;
     return NextResponse.json(
-      { processed: false, jobId: job.id, error: message },
-      { status: 500 },
+      {
+        processed: false,
+        jobId: job.id,
+        nextState,
+        code: error instanceof TimeoutError ? error.code : 'WORKER_JOB_FAILED',
+        error: message,
+      },
+      { status: statusCode },
     );
   }
 }

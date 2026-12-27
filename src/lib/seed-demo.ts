@@ -14,6 +14,11 @@ import {
   type BriefSnapshot,
 } from '@/db/schema';
 import { newClarificationToken, newId } from '@/lib/ids';
+import {
+  signBriefVersion,
+  signClarificationLink,
+  signProjectDocument,
+} from '@/lib/security/integrity';
 
 function locateQuote(
   rawMessage: string,
@@ -179,6 +184,13 @@ export async function seedDemoWorkspaceProjects(
       sourceType: 'seed',
       snapshotJson: p1Snapshot,
       diffJson: null,
+      integritySig: signBriefVersion({
+        projectId: p1Id,
+        versionNumber: 1,
+        sourceType: 'seed',
+        snapshotJson: p1Snapshot,
+        diffJson: null,
+      }),
     });
 
     await tx.insert(tasks).values([
@@ -207,14 +219,23 @@ export async function seedDemoWorkspaceProjects(
     ]);
 
     const p1LinkId = newId();
+    const p1Token = newClarificationToken();
+    const p1Intro =
+      'Hi Aarav — thanks for reaching out about the Northstar Retail site! Before I lock in a quote and schedule, could you clarify a few quick details so we stay realistic on budget and launch?';
     await tx.insert(clarificationLinks).values({
       id: p1LinkId,
       projectId: p1Id,
-      token: newClarificationToken(),
+      token: p1Token,
       roundNumber: 1,
       status: 'draft',
-      introMessage:
-        'Hi Aarav — thanks for reaching out about the Northstar Retail site! Before I lock in a quote and schedule, could you clarify a few quick details so we stay realistic on budget and launch?',
+      introMessage: p1Intro,
+      integritySig: signClarificationLink({
+        id: p1LinkId,
+        projectId: p1Id,
+        token: p1Token,
+        roundNumber: 1,
+        introMessage: p1Intro,
+      }),
       expiresAt: daysFromNow(7),
     });
 
@@ -348,41 +369,58 @@ export async function seedDemoWorkspaceProjects(
 
     await tx.insert(briefItems).values(p2Items);
 
+    const p2Snapshot: BriefSnapshot = {
+      summary:
+        'Next.js SaaS landing page with waitlist capture and PostHog events. Awaiting client reply on exact launch date, copy source, and tier details.',
+      deadlineText: 'To be confirmed ("before our Product Hunt launch")',
+      budgetText: 'To be confirmed',
+      estimatedHoursMin: 10,
+      estimatedHoursMax: 14,
+      items: p2Items.map((i) => ({
+        id: i.id,
+        category: i.category,
+        fieldKey: i.fieldKey,
+        label: i.label,
+        value: i.value,
+        status: i.status,
+        verbatimQuote: i.verbatimQuote,
+      })),
+    };
+
     await tx.insert(briefVersions).values({
       id: newId(),
       projectId: p2Id,
       versionNumber: 1,
       sourceType: 'seed',
-      snapshotJson: {
-        summary:
-          'Next.js SaaS landing page with waitlist capture and PostHog events. Awaiting client reply on exact launch date, copy source, and tier details.',
-        deadlineText: 'To be confirmed ("before our Product Hunt launch")',
-        budgetText: 'To be confirmed',
-        estimatedHoursMin: 10,
-        estimatedHoursMax: 14,
-        items: p2Items.map((i) => ({
-          id: i.id,
-          category: i.category,
-          fieldKey: i.fieldKey,
-          label: i.label,
-          value: i.value,
-          status: i.status,
-          verbatimQuote: i.verbatimQuote,
-        })),
-      },
+      snapshotJson: p2Snapshot,
       diffJson: null,
+      integritySig: signBriefVersion({
+        projectId: p2Id,
+        versionNumber: 1,
+        sourceType: 'seed',
+        snapshotJson: p2Snapshot,
+        diffJson: null,
+      }),
     });
 
     const p2Token = newClarificationToken();
     const p2LinkId = newId();
+    const p2Intro =
+      'Hi Elena — thanks for sharing the PulseOps brief! To lock scope and hit your Product Hunt window without guesswork, could you answer these 4 quick questions?';
     await tx.insert(clarificationLinks).values({
       id: p2LinkId,
       projectId: p2Id,
       token: p2Token,
       roundNumber: 1,
       status: 'active',
-      introMessage:
-        'Hi Elena — thanks for sharing the PulseOps brief! To lock scope and hit your Product Hunt window without guesswork, could you answer these 4 quick questions?',
+      introMessage: p2Intro,
+      integritySig: signClarificationLink({
+        id: p2LinkId,
+        projectId: p2Id,
+        token: p2Token,
+        roundNumber: 1,
+        introMessage: p2Intro,
+      }),
       expiresAt: daysFromNow(7),
     });
 
@@ -540,71 +578,89 @@ export async function seedDemoWorkspaceProjects(
 
     await tx.insert(briefItems).values(p3Items);
 
+    const p3Snap1: BriefSnapshot = {
+      summary: 'Initial brief pending deadline and staging access confirmation.',
+      deadlineText: 'To be confirmed',
+      budgetText: '$1,200 fixed (Confirmed)',
+      estimatedHoursMin: 14,
+      estimatedHoursMax: 16,
+      items: p3Items.map((i, idx) => ({
+        id: i.id,
+        category: i.category,
+        fieldKey: i.fieldKey,
+        label: i.label,
+        value: idx === 1 || idx === 3 ? 'To be confirmed' : i.value,
+        status: idx === 1 || idx === 3 ? ('missing' as const) : ('confirmed' as const),
+        verbatimQuote: i.verbatimQuote,
+      })),
+    };
+    const p3Snap2: BriefSnapshot = {
+      summary:
+        'Confirmed scope to optimize Shopify checkout extension and product-page LCP/INP. Fixed $1,200 budget, staging & Figma provided, delivery locked for Jan 12.',
+      deadlineText: 'Jan 12 (Confirmed)',
+      budgetText: '$1,200 fixed (Confirmed)',
+      estimatedHoursMin: 14,
+      estimatedHoursMax: 16,
+      items: p3Items.map((i) => ({
+        id: i.id,
+        category: i.category,
+        fieldKey: i.fieldKey,
+        label: i.label,
+        value: i.value,
+        status: i.status,
+        verbatimQuote: i.verbatimQuote,
+      })),
+    };
+    const p3Diff2 = {
+      flippedToConfirmed: [
+        {
+          itemId: p3Items[1].id,
+          label: 'Delivery Deadline',
+          previousValue: 'To be confirmed',
+          newValue: 'Jan 12',
+        },
+        {
+          itemId: p3Items[3].id,
+          label: 'Staging & Figma Access',
+          previousValue: 'To be confirmed',
+          newValue: 'Provided by client immediately',
+        },
+      ],
+      added: [],
+      changed: [],
+      dropped: [],
+    };
+
     await tx.insert(briefVersions).values([
       {
         id: newId(),
         projectId: p3Id,
         versionNumber: 1,
         sourceType: 'initial_analysis',
-        snapshotJson: {
-          summary: 'Initial brief pending deadline and staging access confirmation.',
-          deadlineText: 'To be confirmed',
-          budgetText: '$1,200 fixed (Confirmed)',
-          estimatedHoursMin: 14,
-          estimatedHoursMax: 16,
-          items: p3Items.map((i, idx) => ({
-            id: i.id,
-            category: i.category,
-            fieldKey: i.fieldKey,
-            label: i.label,
-            value: idx === 1 || idx === 3 ? 'To be confirmed' : i.value,
-            status: idx === 1 || idx === 3 ? ('missing' as const) : ('confirmed' as const),
-            verbatimQuote: i.verbatimQuote,
-          })),
-        },
+        snapshotJson: p3Snap1,
         diffJson: null,
+        integritySig: signBriefVersion({
+          projectId: p3Id,
+          versionNumber: 1,
+          sourceType: 'initial_analysis',
+          snapshotJson: p3Snap1,
+          diffJson: null,
+        }),
       },
       {
         id: newId(),
         projectId: p3Id,
         versionNumber: 2,
         sourceType: 'client_link_reply',
-        snapshotJson: {
-          summary:
-            'Confirmed scope to optimize Shopify checkout extension and product-page LCP/INP. Fixed $1,200 budget, staging & Figma provided, delivery locked for Jan 12.',
-          deadlineText: 'Jan 12 (Confirmed)',
-          budgetText: '$1,200 fixed (Confirmed)',
-          estimatedHoursMin: 14,
-          estimatedHoursMax: 16,
-          items: p3Items.map((i) => ({
-            id: i.id,
-            category: i.category,
-            fieldKey: i.fieldKey,
-            label: i.label,
-            value: i.value,
-            status: i.status,
-            verbatimQuote: i.verbatimQuote,
-          })),
-        },
-        diffJson: {
-          flippedToConfirmed: [
-            {
-              itemId: p3Items[1].id,
-              label: 'Delivery Deadline',
-              previousValue: 'To be confirmed',
-              newValue: 'Jan 12',
-            },
-            {
-              itemId: p3Items[3].id,
-              label: 'Staging & Figma Access',
-              previousValue: 'To be confirmed',
-              newValue: 'Provided by client immediately',
-            },
-          ],
-          added: [],
-          changed: [],
-          dropped: [],
-        },
+        snapshotJson: p3Snap2,
+        diffJson: p3Diff2,
+        integritySig: signBriefVersion({
+          projectId: p3Id,
+          versionNumber: 2,
+          sourceType: 'client_link_reply',
+          snapshotJson: p3Snap2,
+          diffJson: p3Diff2,
+        }),
       },
     ]);
 
@@ -655,15 +711,23 @@ export async function seedDemoWorkspaceProjects(
 
     const p3LinkId = newId();
     const p3Token = newClarificationToken();
+    const p3Intro =
+      'Hi Marcus — could you confirm your target completion date and staging/Figma access timing so we can lock the build window?';
     await tx.insert(clarificationLinks).values({
       id: p3LinkId,
       projectId: p3Id,
       token: p3Token,
       roundNumber: 1,
       status: 'submitted',
-      introMessage:
-        'Hi Marcus — could you confirm your target completion date and staging/Figma access timing so we can lock the build window?',
+      introMessage: p3Intro,
       clientNote: 'Both confirmed — excited to start!',
+      integritySig: signClarificationLink({
+        id: p3LinkId,
+        projectId: p3Id,
+        token: p3Token,
+        roundNumber: 1,
+        introMessage: p3Intro,
+      }),
       submittedAt: minutesAgo(35),
       expiresAt: daysFromNow(7),
     });
@@ -692,6 +756,31 @@ export async function seedDemoWorkspaceProjects(
         answeredAt: minutesAgo(35),
       },
     ]);
+
+    const p3DocId = newId();
+    const p3DocTitle = 'Checkout Speed & CWV Optimization — Scope Agreement';
+    const p3DocSubtitle = 'Prepared for Marcus Chen (Kuro Gear)';
+    const p3DocDisclaimer =
+      'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.';
+    const p3DocSections = [
+      {
+        heading: 'Scope & Deliverables',
+        body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
+        bullets: [
+          'Baseline Lighthouse & Web Vitals performance audit on staging',
+          'Eliminate render-blocking scripts and optimize hero LCP assets',
+          'Profile checkout extension bundle and deliver before/after report',
+        ],
+      },
+      {
+        heading: 'Timeline & Access',
+        body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
+      },
+      {
+        heading: 'Fee & Revisions',
+        body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
+      },
+    ];
 
     await tx.insert(projectMessages).values([
       {
@@ -746,30 +835,12 @@ export async function seedDemoWorkspaceProjects(
         metadataJson: {
           artifact: {
             type: 'document_pdf',
+            docId: p3DocId,
             docType: 'agreement',
-            title: 'Checkout Speed & CWV Optimization — Scope Agreement',
-            subtitle: 'Prepared for Marcus Chen (Kuro Gear)',
-            sections: [
-              {
-                heading: 'Scope & Deliverables',
-                body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
-                bullets: [
-                  'Baseline Lighthouse & Web Vitals performance audit on staging',
-                  'Eliminate render-blocking scripts and optimize hero LCP assets',
-                  'Profile checkout extension bundle and deliver before/after report',
-                ],
-              },
-              {
-                heading: 'Timeline & Access',
-                body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
-              },
-              {
-                heading: 'Fee & Revisions',
-                body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
-              },
-            ],
-            disclaimer:
-              'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.',
+            title: p3DocTitle,
+            subtitle: p3DocSubtitle,
+            sections: p3DocSections,
+            disclaimer: p3DocDisclaimer,
           },
         },
         createdAt: minutesAgo(34),
@@ -777,33 +848,23 @@ export async function seedDemoWorkspaceProjects(
     ]);
 
     await tx.insert(projectDocuments).values({
-      id: newId(),
+      id: p3DocId,
       workspaceId,
       projectId: p3Id,
       docType: 'agreement',
-      title: 'Checkout Speed & CWV Optimization — Scope Agreement',
-      subtitle: 'Prepared for Marcus Chen (Kuro Gear)',
-      sectionsJson: [
-        {
-          heading: 'Scope & Deliverables',
-          body: 'Audit and optimize Core Web Vitals (LCP and INP) across the Shopify checkout extension and product detail pages.',
-          bullets: [
-            'Baseline Lighthouse & Web Vitals performance audit on staging',
-            'Eliminate render-blocking scripts and optimize hero LCP assets',
-            'Profile checkout extension bundle and deliver before/after report',
-          ],
-        },
-        {
-          heading: 'Timeline & Access',
-          body: 'Target completion is Jan 12 based on staging store credentials and Figma specs provided at kickoff.',
-        },
-        {
-          heading: 'Fee & Revisions',
-          body: 'Fixed fee of $1,200 covers the agreed audit and optimization scope (14–16 estimated hours). Additional storefront features will be scoped separately.',
-        },
-      ],
-      disclaimer:
-        'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.',
+      title: p3DocTitle,
+      subtitle: p3DocSubtitle,
+      sectionsJson: p3DocSections,
+      disclaimer: p3DocDisclaimer,
+      integritySig: signProjectDocument({
+        workspaceId,
+        projectId: p3Id,
+        docType: 'agreement',
+        title: p3DocTitle,
+        subtitle: p3DocSubtitle,
+        sectionsJson: p3DocSections,
+        disclaimer: p3DocDisclaimer,
+      }),
       createdAt: minutesAgo(34),
       updatedAt: minutesAgo(34),
     });

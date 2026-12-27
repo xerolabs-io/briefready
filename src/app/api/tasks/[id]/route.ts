@@ -5,7 +5,8 @@ import type { WorkspaceTaskRow } from '@/components/tasks/types';
 import { getDb } from '@/db';
 import { activityEvents, projects, tasks } from '@/db/schema';
 import { newId } from '@/lib/ids';
-import { getWorkspaceContext } from '@/lib/workspace';
+import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
 
@@ -32,18 +33,20 @@ export async function PATCH(
   request: NextRequest,
   ctx: RouteContext<'/api/tasks/[id]'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+    readJsonBody: true,
+    maxBodyBytes: 32 * 1024,
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, parsed: rawBody, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
     return Response.json({ error: 'Invalid task ID' }, { status: 400 });
   }
 
-  const body = await request.json().catch(() => null);
-  const parsed = patchTaskSchema.safeParse(body);
+  const parsed = patchTaskSchema.safeParse(rawBody);
   if (!parsed.success) {
     return Response.json(
       { error: 'Invalid task update', details: parsed.error.flatten() },
@@ -161,17 +164,18 @@ export async function PATCH(
     return Response.json({ error: 'Task not found' }, { status: 404 });
   }
 
-  return Response.json({ task: updated });
+  return withRateLimitHeaders(Response.json({ task: updated }), rateLimit);
 }
 
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   ctx: RouteContext<'/api/tasks/[id]'>,
 ) {
-  const workspaceCtx = await getWorkspaceContext();
-  if (!workspaceCtx) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const guard = await requireSecuredWorkspaceRequest(request, {
+    rateLimitPool: 'workspace_write',
+  });
+  if (!guard.ok) return guard.response;
+  const { ctx: workspaceCtx, rateLimit } = guard;
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
@@ -190,5 +194,5 @@ export async function DELETE(
     return Response.json({ error: 'Task not found' }, { status: 404 });
   }
 
-  return Response.json({ deletedId: id });
+  return withRateLimitHeaders(Response.json({ deletedId: id }), rateLimit);
 }

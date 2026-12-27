@@ -27,6 +27,7 @@ import type {
   RoomVersion,
 } from '@/components/project/types';
 import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
+import { isDocumentExportAllowed } from '@/lib/security/integrity-views';
 
 interface ProjectBriefTabProps {
   project: RoomProject;
@@ -700,13 +701,30 @@ export function ProjectBriefTab({
                     key={ver.id}
                     className="bg-subtle/70 rounded-2xl border border-[var(--border-subtle)] p-3.5 text-[13px]"
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium">
                         {formatVersionSource(ver.sourceType)}
                       </span>
-                      <span className="text-[12px] text-muted">
-                        Revision {ver.versionNumber}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {ver.integrityStatus === 'tampered' && (
+                          <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                            Integrity Mismatch
+                          </span>
+                        )}
+                        {ver.integrityStatus === 'verified' && (
+                          <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                            Verified
+                          </span>
+                        )}
+                        {ver.integrityStatus === 'unsealed' && (
+                          <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            Unsealed
+                          </span>
+                        )}
+                        <span className="text-[12px] text-muted">
+                          Revision {ver.versionNumber}
+                        </span>
+                      </div>
                     </div>
                     {ver.diffJson &&
                       ver.diffJson.flippedToConfirmed.length > 0 && (
@@ -764,44 +782,72 @@ export function ProjectBriefTab({
               </p>
             ) : (
               <ul className="mt-4 space-y-2.5">
-                {documents.map((doc) => (
-                  <li
-                    key={doc.id}
-                    className="bg-subtle/70 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] p-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px] font-semibold">
-                        {doc.title}
-                      </p>
-                      <p className="mt-0.5 truncate text-[12px] text-muted">
-                        {doc.docType === 'agreement'
-                          ? 'Scope Agreement'
-                          : doc.docType === 'proposal'
-                            ? 'Client Proposal'
-                            : 'Scope Summary'}
-                        {doc.subtitle ? ` · ${doc.subtitle}` : ''}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadProjectDocumentPdf({
-                          docType: doc.docType,
-                          title: doc.title,
-                          subtitle: doc.subtitle,
-                          projectTitle: project.title,
-                          clientName: project.clientName,
-                          sections: doc.sectionsJson,
-                          disclaimer: doc.disclaimer,
-                        })
-                      }
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                {documents.map((doc) => {
+                  const isTampered = doc.integrityStatus === 'tampered';
+                  const isUnsealed = doc.integrityStatus === 'unsealed';
+                  const isExportBlocked = !isDocumentExportAllowed(
+                    doc.integrityStatus,
+                  );
+                  return (
+                    <li
+                      key={doc.id}
+                      className="bg-subtle/70 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] p-4"
                     >
-                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Download PDF</span>
-                    </button>
-                  </li>
-                ))}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-[14px] font-semibold">
+                            {doc.title}
+                          </p>
+                          {isTampered && (
+                            <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                              Integrity Check Failed &mdash; Export Blocked
+                            </span>
+                          )}
+                          {doc.integrityStatus === 'verified' && (
+                            <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                              Verified Seal
+                            </span>
+                          )}
+                          {isUnsealed && (
+                            <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                              Unsealed Record &mdash; Export Blocked
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 truncate text-[12px] text-muted">
+                          {doc.docType === 'agreement'
+                            ? 'Scope Agreement'
+                            : doc.docType === 'proposal'
+                              ? 'Client Proposal'
+                              : 'Scope Summary'}
+                          {doc.subtitle ? ` · ${doc.subtitle}` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isExportBlocked}
+                        onClick={() => {
+                          if (isExportBlocked) return;
+                          downloadProjectDocumentPdf({
+                            docType: doc.docType,
+                            title: doc.title,
+                            subtitle: doc.subtitle,
+                            projectTitle: project.title,
+                            clientName: project.clientName,
+                            sections: doc.sectionsJson,
+                            disclaimer: doc.disclaimer,
+                          });
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                      >
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {isExportBlocked ? 'Export Blocked' : 'Download PDF'}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

@@ -6,6 +6,7 @@ import {
   projects,
   workspaces,
 } from '@/db/schema';
+import { verifyClarificationLink } from '@/lib/security/integrity';
 
 export interface PublicClarificationQuestion {
   id: string;
@@ -44,6 +45,26 @@ export function isValidClarificationToken(token: string): boolean {
   return TOKEN_FORMAT_RE.test(token.trim());
 }
 
+export function isPublicLinkSealValid(linkRow: {
+  id: string;
+  projectId: string;
+  token: string;
+  roundNumber: number;
+  introMessage: string;
+  integritySig: string | null;
+}): boolean {
+  return (
+    verifyClarificationLink({
+      id: linkRow.id,
+      projectId: linkRow.projectId,
+      token: linkRow.token,
+      roundNumber: linkRow.roundNumber,
+      introMessage: linkRow.introMessage,
+      integritySig: linkRow.integritySig,
+    }) === 'verified'
+  );
+}
+
 /**
  * Loads a public, no-login client clarification link without exposing private
  * workspace fields or raw internal messages. Automatically transitions past-due
@@ -61,11 +82,13 @@ export async function loadPublicClarificationLink(
   const [row] = await db
     .select({
       id: clarificationLinks.id,
+      projectId: clarificationLinks.projectId,
       token: clarificationLinks.token,
       roundNumber: clarificationLinks.roundNumber,
       status: clarificationLinks.status,
       introMessage: clarificationLinks.introMessage,
       clientNote: clarificationLinks.clientNote,
+      integritySig: clarificationLinks.integritySig,
       submittedAt: clarificationLinks.submittedAt,
       expiresAt: clarificationLinks.expiresAt,
       projectTitle: projects.title,
@@ -80,6 +103,11 @@ export async function loadPublicClarificationLink(
     .limit(1);
 
   if (!row || row.status === 'draft') {
+    return { state: 'not_found' };
+  }
+
+  if (!isPublicLinkSealValid(row)) {
+    console.error(`Clarification link ${row.id} failed integrity check.`);
     return { state: 'not_found' };
   }
 
