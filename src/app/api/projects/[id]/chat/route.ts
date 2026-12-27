@@ -18,6 +18,18 @@ import {
   signProjectDocument,
 } from '@/lib/security/integrity';
 import { annotateDocumentIntegrity } from '@/lib/security/integrity-views';
+import {
+  decryptBriefItemRow,
+  decryptClarificationLinkRow,
+  decryptClarificationQuestionRow,
+  decryptProjectDocumentRow,
+  decryptProjectMessageRow,
+  decryptProjectRow,
+  encryptClarificationLinkFields,
+  encryptClarificationQuestionFields,
+  encryptProjectDocumentFields,
+  encryptProjectMessageFields,
+} from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
@@ -56,7 +68,7 @@ export async function POST(
   }
 
   const db = getDb();
-  const [project] = await db
+  const [rawProject] = await db
     .select()
     .from(projects)
     .where(
@@ -64,11 +76,12 @@ export async function POST(
     )
     .limit(1);
 
-  if (!project) {
+  if (!rawProject) {
     return Response.json({ error: 'Project not found' }, { status: 404 });
   }
+  const project = decryptProjectRow(rawProject);
 
-  const [items, links, recentMsgs] = await Promise.all([
+  const [rawItems, rawLinks, rawMsgs] = await Promise.all([
     db
       .select()
       .from(briefItems)
@@ -86,14 +99,21 @@ export async function POST(
       .orderBy(asc(projectMessages.createdAt)),
   ]);
 
+  const items = rawItems.map((i) => decryptBriefItemRow(i));
+  const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
+  const recentMsgs = rawMsgs.map((m) => decryptProjectMessageRow(m));
+
   const latestLink = links[0] ?? null;
-  const currentQuestions = latestLink
+  const rawQuestions = latestLink
     ? await db
         .select()
         .from(clarificationQuestions)
         .where(eq(clarificationQuestions.linkId, latestLink.id))
         .orderBy(asc(clarificationQuestions.priorityOrder))
     : [];
+  const currentQuestions = rawQuestions.map((q) =>
+    decryptClarificationQuestionRow(q),
+  );
 
   const copilotResult = await runProjectCopilot({
     title: project.title,
@@ -132,17 +152,21 @@ export async function POST(
   const replyTime = new Date(now.getTime() + 500);
 
   const saved = await db.transaction(async (tx) => {
-    const [userMsg] = await tx
+    const userMsgId = newId();
+    const [rawUserMsg] = await tx
       .insert(projectMessages)
       .values({
-        id: newId(),
+        id: userMsgId,
         projectId: id,
         role: 'freelancer',
         messageKind: 'chat',
-        content: parsed.data.message,
+        ...encryptProjectMessageFields(userMsgId, id, {
+          content: parsed.data.message,
+        }),
         createdAt: now,
       })
       .returning();
+    const userMsg = decryptProjectMessageRow(rawUserMsg);
 
     let updatedLinkId: string | null = latestLink?.id ?? null;
     let questionsUpdated = false;
@@ -181,7 +205,9 @@ export async function POST(
               token: newToken,
               roundNumber: nextRound,
               status: 'draft',
-              introMessage: newIntro,
+              ...encryptClarificationLinkFields(newLinkId, id, {
+                introMessage: newIntro,
+              }),
               integritySig: signClarificationLink({
                 id: newLinkId,
                 projectId: id,
@@ -192,12 +218,14 @@ export async function POST(
               expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
             })
             .returning();
-          targetLink = createdLink;
+          targetLink = decryptClarificationLinkRow(createdLink);
         } else if (copilotResult.updatedIntroMessage) {
           await tx
             .update(clarificationLinks)
             .set({
-              introMessage: copilotResult.updatedIntroMessage,
+              ...encryptClarificationLinkFields(targetLink.id, id, {
+                introMessage: copilotResult.updatedIntroMessage,
+              }),
               integritySig: signClarificationLink({
                 id: targetLink.id,
                 projectId: id,
@@ -220,14 +248,19 @@ export async function POST(
             .where(eq(clarificationQuestions.linkId, targetLink.id));
 
           await tx.insert(clarificationQuestions).values(
-            copilotResult.questionDrafts.slice(0, 10).map((q, idx) => ({
-              id: newId(),
-              linkId: targetLink.id,
-              briefItemId: null,
-              priorityOrder: idx + 1,
-              questionText: q.questionText,
-              whyItMatters: q.whyItMatters ?? null,
-            })),
+            copilotResult.questionDrafts.slice(0, 10).map((q, idx) => {
+              const qId = newId();
+              return {
+                id: qId,
+                linkId: targetLink.id,
+                briefItemId: null,
+                priorityOrder: idx + 1,
+                ...encryptClarificationQuestionFields(qId, targetLink.id, {
+                  questionText: q.questionText,
+                  whyItMatters: q.whyItMatters ?? null,
+                }),
+              };
+            }),
           );
           questionsUpdated = true;
         }
@@ -241,17 +274,25 @@ export async function POST(
     if (storedArtifact && storedArtifact.type === 'document_pdf') {
       const docSubtitle = storedArtifact.subtitle ?? null;
       const docDisclaimer = storedArtifact.disclaimer ?? null;
+      const docId = newId();
+      const encDoc = encryptProjectDocumentFields(docId, id, {
+        title: storedArtifact.title,
+        subtitle: docSubtitle,
+        sectionsJson: storedArtifact.sections,
+        disclaimer: docDisclaimer,
+      });
+
       const [insertedDoc] = await tx
         .insert(projectDocuments)
         .values({
-          id: newId(),
+          id: docId,
           workspaceId: workspaceCtx.workspace.id,
           projectId: id,
           docType: storedArtifact.docType,
-          title: storedArtifact.title,
-          subtitle: docSubtitle,
-          sectionsJson: storedArtifact.sections,
-          disclaimer: docDisclaimer,
+          title: encDoc.title,
+          subtitle: encDoc.subtitle,
+          sectionsJson: encDoc.sectionsJson as typeof storedArtifact.sections,
+          disclaimer: encDoc.disclaimer,
           integritySig: signProjectDocument({
             workspaceId: workspaceCtx.workspace.id,
             projectId: id,
@@ -266,45 +307,59 @@ export async function POST(
         })
         .returning();
 
-      createdDocument = annotateDocumentIntegrity(insertedDoc);
+      createdDocument = annotateDocumentIntegrity(
+        decryptProjectDocumentRow(insertedDoc),
+      );
       storedArtifact = {
         ...storedArtifact,
         docId: insertedDoc.id,
       };
     }
 
-    const [assistantMsg] = await tx
+    const assistantMsgId = newId();
+    const encAssistantMsg = encryptProjectMessageFields(assistantMsgId, id, {
+      content: assistantContent,
+      metadataJson: {
+        providerUsed: copilotResult.providerUsed,
+        questionsUpdated,
+        updatedLinkId,
+        artifact: storedArtifact,
+      },
+    });
+
+    const [rawAssistantMsg] = await tx
       .insert(projectMessages)
       .values({
-        id: newId(),
+        id: assistantMsgId,
         projectId: id,
         role: 'assistant',
         messageKind: 'chat',
-        content: assistantContent,
-        metadataJson: {
-          providerUsed: copilotResult.providerUsed,
-          questionsUpdated,
-          updatedLinkId,
-          artifact: storedArtifact,
-        },
+        content: encAssistantMsg.content,
+        metadataJson: encAssistantMsg.metadataJson as Record<string, unknown>,
         createdAt: replyTime,
       })
       .returning();
+    const assistantMsg = decryptProjectMessageRow(rawAssistantMsg);
 
-    const updatedLinks = await tx
+    const rawUpdatedLinks = await tx
       .select()
       .from(clarificationLinks)
       .where(eq(clarificationLinks.projectId, id))
       .orderBy(desc(clarificationLinks.roundNumber));
 
-    const refreshedLink = updatedLinks[0] ?? null;
-    const refreshedQuestions = refreshedLink
+    const refreshedLink = rawUpdatedLinks[0]
+      ? decryptClarificationLinkRow(rawUpdatedLinks[0])
+      : null;
+    const rawRefreshedQuestions = refreshedLink
       ? await tx
           .select()
           .from(clarificationQuestions)
           .where(eq(clarificationQuestions.linkId, refreshedLink.id))
           .orderBy(asc(clarificationQuestions.priorityOrder))
       : [];
+    const refreshedQuestions = rawRefreshedQuestions.map((q) =>
+      decryptClarificationQuestionRow(q),
+    );
 
     return {
       userMessage: userMsg,

@@ -22,6 +22,12 @@ import {
   tasks,
 } from '@/db/schema';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import {
+  decryptBriefItemRow,
+  decryptClarificationLinkRow,
+  decryptClarificationQuestionRow,
+  decryptProjectRow,
+} from '@/lib/security/project-crypto';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -46,7 +52,7 @@ async function DashboardContent() {
 
   const db = getDb();
 
-  const [workspaceProjects, workspaceTasks, recentEvents] = await Promise.all([
+  const [rawProjects, workspaceTasks, recentEvents] = await Promise.all([
     db
       .select()
       .from(projects)
@@ -65,9 +71,10 @@ async function DashboardContent() {
       .limit(12),
   ]);
 
+  const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
   const projectIds = workspaceProjects.map((p) => p.id);
 
-  const [items, links] = projectIds.length
+  const [rawItems, rawLinks] = projectIds.length
     ? await Promise.all([
         db
           .select()
@@ -81,14 +88,20 @@ async function DashboardContent() {
       ])
     : [[], []];
 
+  const items = rawItems.map((i) => decryptBriefItemRow(i));
+  const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
+
   const allLinkIds = links.map((l) => l.id);
-  const linkQuestions = allLinkIds.length
+  const rawLinkQuestions = allLinkIds.length
     ? await db
         .select()
         .from(clarificationQuestions)
         .where(inArray(clarificationQuestions.linkId, allLinkIds))
         .orderBy(asc(clarificationQuestions.priorityOrder))
     : [];
+  const linkQuestions = rawLinkQuestions.map((q) =>
+    decryptClarificationQuestionRow(q),
+  );
 
   const committedHours = workspaceProjects
     .filter(

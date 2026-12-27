@@ -20,6 +20,7 @@ import {
   workspaceNotes,
 } from '@/db/schema';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import { decryptProjectRow } from '@/lib/security/project-crypto';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -36,7 +37,7 @@ async function TasksContent() {
   }
 
   const db = getDb();
-  const [workspaceProjects, workspaceTasks, notesRows] = await Promise.all([
+  const [rawProjects, workspaceTasks, notesRows] = await Promise.all([
     db
       .select()
       .from(projects)
@@ -53,6 +54,8 @@ async function TasksContent() {
       .where(eq(workspaceNotes.workspaceId, ctx.workspace.id))
       .orderBy(desc(workspaceNotes.isPinned), desc(workspaceNotes.updatedAt)),
   ]);
+
+  const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
 
   const projectIds = workspaceProjects.map((p) => p.id);
   const activeLinks = projectIds.length

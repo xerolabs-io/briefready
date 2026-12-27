@@ -26,6 +26,12 @@ import {
   readBoundedJsonBody,
   toSecurityErrorResponse,
 } from '@/lib/security/request-guard';
+import {
+  decryptClarificationLinkFields,
+  decryptProjectFields,
+  encryptClarificationLinkFields,
+  encryptClarificationQuestionFields,
+} from '@/lib/security/project-crypto';
 import { enqueueWorkerJob } from '@/lib/worker-queue';
 import { processClaimedWorkerJobById } from '@/lib/worker-runner';
 
@@ -146,7 +152,7 @@ export async function POST(
     }
 
     const db = getDb();
-    const [linkRow] = await db
+    const [rawLinkRow] = await db
       .select({
         id: clarificationLinks.id,
         projectId: clarificationLinks.projectId,
@@ -164,12 +170,28 @@ export async function POST(
       .where(eq(clarificationLinks.token, cleanToken))
       .limit(1);
 
-    if (!linkRow || linkRow.status === 'draft') {
+    if (!rawLinkRow || rawLinkRow.status === 'draft') {
       return Response.json(
         { error: 'Clarification link not found or not active yet.' },
         { status: 404 },
       );
     }
+
+    const decLinkMeta = decryptClarificationLinkFields({
+      id: rawLinkRow.id,
+      projectId: rawLinkRow.projectId,
+      introMessage: rawLinkRow.introMessage,
+    });
+    const decProjMeta = decryptProjectFields({
+      id: rawLinkRow.projectId,
+      workspaceId: rawLinkRow.workspaceId,
+      clientName: rawLinkRow.clientName,
+    });
+    const linkRow = {
+      ...rawLinkRow,
+      introMessage: decLinkMeta.introMessage ?? rawLinkRow.introMessage,
+      clientName: decProjMeta.clientName ?? rawLinkRow.clientName,
+    };
 
     if (!isPublicLinkSealValid(linkRow)) {
       console.error(`Rejected tampered clarification link submit: ${linkRow.id}`);
@@ -234,11 +256,16 @@ export async function POST(
     let createdJobId: string;
     try {
       createdJobId = await db.transaction(async (tx) => {
+        const encLinkPatch = encryptClarificationLinkFields(
+          linkRow.id,
+          linkRow.projectId,
+          { clientNote: cleanNote },
+        );
         const updatedLinks = await tx
           .update(clarificationLinks)
           .set({
             status: 'submitted',
-            clientNote: cleanNote,
+            clientNote: encLinkPatch.clientNote ?? null,
             submittedAt: now,
           })
           .where(
@@ -256,10 +283,15 @@ export async function POST(
         for (const q of roundQuestions) {
           const answer = answerMap.get(q.id);
           if (!answer) continue;
+          const encAnswerPatch = encryptClarificationQuestionFields(
+            q.id,
+            linkRow.id,
+            { answerText: answer },
+          );
           await tx
             .update(clarificationQuestions)
             .set({
-              answerText: answer,
+              answerText: encAnswerPatch.answerText ?? answer,
               answeredAt: now,
             })
             .where(

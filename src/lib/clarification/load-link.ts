@@ -7,6 +7,11 @@ import {
   workspaces,
 } from '@/db/schema';
 import { verifyClarificationLink } from '@/lib/security/integrity';
+import {
+  decryptClarificationLinkFields,
+  decryptClarificationQuestionFields,
+  decryptProjectFields,
+} from '@/lib/security/project-crypto';
 
 export interface PublicClarificationQuestion {
   id: string;
@@ -65,6 +70,90 @@ export function isPublicLinkSealValid(linkRow: {
   );
 }
 
+export interface RawPublicLinkJoinRow {
+  id: string;
+  projectId: string;
+  workspaceId: string;
+  token: string;
+  roundNumber: number;
+  status: string;
+  introMessage: string;
+  clientNote: string | null;
+  integritySig: string | null;
+  submittedAt: Date | null;
+  expiresAt: Date | null;
+  projectTitle: string;
+  projectSummary: string | null;
+  clientName: string;
+  freelancerName: string | null;
+}
+
+export interface RawPublicQuestionRow {
+  id: string;
+  linkId: string;
+  questionText: string;
+  whyItMatters: string | null;
+  answerText: string | null;
+}
+
+export function unwrapPublicLinkRow<TRow extends RawPublicLinkJoinRow>(
+  rawRow: TRow,
+): TRow {
+  const decLink = decryptClarificationLinkFields({
+    id: rawRow.id,
+    projectId: rawRow.projectId,
+    introMessage: rawRow.introMessage,
+    clientNote: rawRow.clientNote,
+  });
+
+  const decProject = decryptProjectFields({
+    id: rawRow.projectId,
+    workspaceId: rawRow.workspaceId,
+    title: rawRow.projectTitle,
+    summary: rawRow.projectSummary,
+    clientName: rawRow.clientName,
+  });
+
+  return {
+    ...rawRow,
+    introMessage: decLink.introMessage ?? rawRow.introMessage,
+    clientNote: decLink.clientNote ?? null,
+    projectTitle: decProject.title ?? rawRow.projectTitle,
+    projectSummary: decProject.summary ?? null,
+    clientName: decProject.clientName ?? rawRow.clientName,
+  };
+}
+
+export function unwrapPublicQuestions<TQuestion extends RawPublicQuestionRow>(
+  rawQuestions: TQuestion[],
+): TQuestion[] {
+  return rawQuestions.map((q) => {
+    const dec = decryptClarificationQuestionFields({
+      id: q.id,
+      linkId: q.linkId,
+      questionText: q.questionText,
+      whyItMatters: q.whyItMatters ?? undefined,
+      answerText: q.answerText,
+    });
+    return {
+      ...q,
+      questionText: dec.questionText ?? q.questionText,
+      whyItMatters: dec.whyItMatters ?? q.whyItMatters,
+      answerText: dec.answerText ?? null,
+    };
+  });
+}
+
+export function unwrapPublicLinkProjection<
+  TRow extends RawPublicLinkJoinRow,
+  TQuestion extends RawPublicQuestionRow,
+>(rawRow: TRow, rawQuestions: TQuestion[]): { row: TRow; questions: TQuestion[] } {
+  return {
+    row: unwrapPublicLinkRow(rawRow),
+    questions: unwrapPublicQuestions(rawQuestions),
+  };
+}
+
 /**
  * Loads a public, no-login client clarification link without exposing private
  * workspace fields or raw internal messages. Automatically transitions past-due
@@ -79,10 +168,11 @@ export async function loadPublicClarificationLink(
   }
 
   const db = getDb();
-  const [row] = await db
+  const [rawRow] = await db
     .select({
       id: clarificationLinks.id,
       projectId: clarificationLinks.projectId,
+      workspaceId: projects.workspaceId,
       token: clarificationLinks.token,
       roundNumber: clarificationLinks.roundNumber,
       status: clarificationLinks.status,
@@ -102,9 +192,11 @@ export async function loadPublicClarificationLink(
     .where(eq(clarificationLinks.token, token))
     .limit(1);
 
-  if (!row || row.status === 'draft') {
+  if (!rawRow || rawRow.status === 'draft') {
     return { state: 'not_found' };
   }
+
+  const row = unwrapPublicLinkRow(rawRow);
 
   if (!isPublicLinkSealValid(row)) {
     console.error(`Clarification link ${row.id} failed integrity check.`);
@@ -126,9 +218,10 @@ export async function loadPublicClarificationLink(
     resolvedStatus = 'expired';
   }
 
-  const questions = await db
+  const rawQuestions = await db
     .select({
       id: clarificationQuestions.id,
+      linkId: clarificationQuestions.linkId,
       priorityOrder: clarificationQuestions.priorityOrder,
       questionText: clarificationQuestions.questionText,
       whyItMatters: clarificationQuestions.whyItMatters,
@@ -140,6 +233,8 @@ export async function loadPublicClarificationLink(
     .where(eq(clarificationQuestions.linkId, row.id))
     .orderBy(asc(clarificationQuestions.priorityOrder));
 
+  const questions = unwrapPublicQuestions(rawQuestions);
+
   const data: PublicClarificationData = {
     token: row.token,
     roundNumber: row.roundNumber,
@@ -147,7 +242,7 @@ export async function loadPublicClarificationLink(
     projectTitle: row.projectTitle,
     projectSummary: row.projectSummary,
     clientName: row.clientName,
-    freelancerName: row.freelancerName,
+    freelancerName: row.freelancerName ?? 'Freelancer',
     introMessage: row.introMessage,
     clientNote: row.clientNote,
     submittedAtIso: row.submittedAt ? row.submittedAt.toISOString() : null,

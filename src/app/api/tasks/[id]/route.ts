@@ -6,6 +6,7 @@ import { getDb } from '@/db';
 import { activityEvents, projects, tasks } from '@/db/schema';
 import { newId } from '@/lib/ids';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { decryptProjectFields } from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
@@ -120,12 +121,21 @@ export async function PATCH(
     let projectTitle = 'Personal Workspace';
     if (row.projectId) {
       const [proj] = await tx
-        .select({ title: projects.title })
+        .select({
+          id: projects.id,
+          workspaceId: projects.workspaceId,
+          title: projects.title,
+        })
         .from(projects)
         .where(eq(projects.id, row.projectId))
         .limit(1);
       if (proj) {
-        projectTitle = proj.title;
+        projectTitle =
+          decryptProjectFields({
+            id: proj.id,
+            workspaceId: proj.workspaceId,
+            title: proj.title,
+          }).title ?? proj.title;
       }
     }
 

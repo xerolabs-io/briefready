@@ -5,6 +5,7 @@ import { getDb } from '@/db';
 import { projects, tasks } from '@/db/schema';
 import { newId } from '@/lib/ids';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { decryptProjectFields } from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const checklistItemSchema = z.object({
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
     db
       .select({
         id: projects.id,
+        workspaceId: projects.workspaceId,
         title: projects.title,
         clientName: projects.clientName,
         triageStatus: projects.triageStatus,
@@ -59,7 +61,17 @@ export async function GET(request: Request) {
       .orderBy(asc(tasks.position), asc(tasks.createdAt)),
   ]);
 
-  const projectMap = new Map(workspaceProjects.map((p) => [p.id, p.title]));
+  const projectMap = new Map(
+    workspaceProjects.map((p) => {
+      const dec = decryptProjectFields({
+        id: p.id,
+        workspaceId: p.workspaceId,
+        title: p.title,
+        clientName: p.clientName,
+      });
+      return [p.id, dec.title ?? p.title];
+    }),
+  );
 
   const serialized: WorkspaceTaskRow[] = workspaceTasks.map((t) => ({
     id: t.id,
@@ -105,7 +117,11 @@ export async function POST(request: Request) {
 
   if (parsed.data.projectId) {
     const [proj] = await db
-      .select({ id: projects.id, title: projects.title })
+      .select({
+        id: projects.id,
+        workspaceId: projects.workspaceId,
+        title: projects.title,
+      })
       .from(projects)
       .where(
         and(
@@ -118,7 +134,12 @@ export async function POST(request: Request) {
     if (!proj) {
       return Response.json({ error: 'Selected project not found' }, { status: 404 });
     }
-    linkedProjectTitle = proj.title;
+    linkedProjectTitle =
+      decryptProjectFields({
+        id: proj.id,
+        workspaceId: proj.workspaceId,
+        title: proj.title,
+      }).title ?? proj.title;
   }
 
   const existingTasks = await db

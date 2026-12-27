@@ -5,6 +5,7 @@ import { getDb } from '@/db';
 import { projects, workspaceNotes } from '@/db/schema';
 import { newId } from '@/lib/ids';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { decryptProjectFields } from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const checklistItemSchema = z.object({
@@ -40,12 +41,25 @@ export async function GET(request: Request) {
       .where(eq(workspaceNotes.workspaceId, ctx.workspace.id))
       .orderBy(desc(workspaceNotes.isPinned), desc(workspaceNotes.updatedAt)),
     db
-      .select({ id: projects.id, title: projects.title })
+      .select({
+        id: projects.id,
+        workspaceId: projects.workspaceId,
+        title: projects.title,
+      })
       .from(projects)
       .where(eq(projects.workspaceId, ctx.workspace.id)),
   ]);
 
-  const projectMap = new Map(projectRows.map((p) => [p.id, p.title]));
+  const projectMap = new Map(
+    projectRows.map((p) => [
+      p.id,
+      decryptProjectFields({
+        id: p.id,
+        workspaceId: p.workspaceId,
+        title: p.title,
+      }).title ?? p.title,
+    ]),
+  );
 
   const notes: WorkspaceNoteRow[] = notesRows.map((n) => ({
     id: n.id,
@@ -85,7 +99,11 @@ export async function POST(request: Request) {
 
   if (parsed.data.projectId) {
     const [proj] = await db
-      .select({ id: projects.id, title: projects.title })
+      .select({
+        id: projects.id,
+        workspaceId: projects.workspaceId,
+        title: projects.title,
+      })
       .from(projects)
       .where(
         and(
@@ -98,7 +116,12 @@ export async function POST(request: Request) {
     if (!proj) {
       return Response.json({ error: 'Selected project not found' }, { status: 404 });
     }
-    projectTitle = proj.title;
+    projectTitle =
+      decryptProjectFields({
+        id: proj.id,
+        workspaceId: proj.workspaceId,
+        title: proj.title,
+      }).title ?? proj.title;
   }
 
   const now = new Date();

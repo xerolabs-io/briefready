@@ -24,6 +24,16 @@ import {
 import { computePriorityAndRisk, scanMessageSignals } from '@/lib/analyzer/rules';
 import { newId } from '@/lib/ids';
 import { signBriefVersion } from '@/lib/security/integrity';
+import {
+  decryptBriefItemRow,
+  decryptClarificationLinkRow,
+  decryptClarificationQuestionRow,
+  decryptProjectRow,
+  encryptBriefItemFields,
+  encryptBriefVersionFields,
+  encryptProjectFields,
+  encryptProjectMessageFields,
+} from '@/lib/security/project-crypto';
 import { TimeoutError, withTimeout } from '@/lib/security/resilience';
 import { completeWorkerJob, failWorkerJob } from '@/lib/worker-queue';
 
@@ -37,27 +47,29 @@ async function executeResolveClientReplyJob(
 
   const db = getDb();
 
-  const [project] = await db
+  const [rawProject] = await db
     .select()
     .from(projects)
     .where(eq(projects.id, job.projectId))
     .limit(1);
 
-  if (!project) {
+  if (!rawProject) {
     return;
   }
+  const project = decryptProjectRow(rawProject);
 
-  const [link] = await db
+  const [rawLink] = await db
     .select()
     .from(clarificationLinks)
     .where(eq(clarificationLinks.id, job.linkId))
     .limit(1);
 
-  if (!link) {
+  if (!rawLink) {
     return;
   }
+  const link = decryptClarificationLinkRow(rawLink);
 
-  const [currentItems, roundQuestions, projectTasks] = await Promise.all([
+  const [rawCurrentItems, rawRoundQuestions, projectTasks] = await Promise.all([
     db
       .select()
       .from(briefItems)
@@ -74,6 +86,11 @@ async function executeResolveClientReplyJob(
       .where(eq(tasks.projectId, project.id))
       .orderBy(asc(tasks.position)),
   ]);
+
+  const currentItems = rawCurrentItems.map((i) => decryptBriefItemRow(i));
+  const roundQuestions = rawRoundQuestions.map((q) =>
+    decryptClarificationQuestionRow(q),
+  );
 
   const context: ReplyResolutionContext = {
     projectTitle: project.title,
@@ -145,19 +162,21 @@ async function executeResolveClientReplyJob(
 
     if (!activeLock) return;
 
-    const [latestProject] = await tx
+    const [rawLatestProject] = await tx
       .select()
       .from(projects)
       .where(eq(projects.id, project.id))
       .limit(1);
 
-    if (!latestProject) return;
+    if (!rawLatestProject) return;
+    const latestProject = decryptProjectRow(rawLatestProject);
 
-    const latestItems = await tx
+    const rawLatestItems = await tx
       .select()
       .from(briefItems)
       .where(eq(briefItems.projectId, project.id))
       .orderBy(asc(briefItems.sortOrder));
+    const latestItems = rawLatestItems.map((i) => decryptBriefItemRow(i));
 
     const itemById = new Map(latestItems.map((i) => [i.id, i]));
     const nextVersion = latestProject.currentVersion + 1;
@@ -188,12 +207,18 @@ async function executeResolveClientReplyJob(
       const prev = itemById.get(upd.itemId);
       if (!prev || prev.isLockedByFreelancer) continue;
 
+      const nextVerbatim = upd.verbatimQuote ?? prev.verbatimQuote;
+      const encItemUpdate = encryptBriefItemFields(prev.id, project.id, {
+        value: upd.newValue,
+        verbatimQuote: nextVerbatim,
+      });
+
       await tx
         .update(briefItems)
         .set({
-          value: upd.newValue,
+          value: encItemUpdate.value,
           status: upd.newStatus,
-          verbatimQuote: upd.verbatimQuote ?? prev.verbatimQuote,
+          verbatimQuote: encItemUpdate.verbatimQuote,
           resolvedInVersion:
             upd.newStatus === 'confirmed' ? nextVersion : prev.resolvedInVersion,
           updatedAt: now,
@@ -228,15 +253,21 @@ async function executeResolveClientReplyJob(
       const newItemId = newId();
       maxSort += 1;
 
+      const encNewItem = encryptBriefItemFields(newItemId, project.id, {
+        label: added.label,
+        value: added.value,
+        verbatimQuote: added.verbatimQuote,
+      });
+
       await tx.insert(briefItems).values({
         id: newItemId,
         projectId: project.id,
         category: added.category,
         fieldKey: added.fieldKey,
-        label: added.label,
-        value: added.value,
+        label: encNewItem.label,
+        value: encNewItem.value,
         status: added.status,
-        verbatimQuote: added.verbatimQuote,
+        verbatimQuote: encNewItem.verbatimQuote,
         resolvedInVersion: added.status === 'confirmed' ? nextVersion : null,
         sortOrder: maxSort,
         createdAt: now,
@@ -314,11 +345,12 @@ async function executeResolveClientReplyJob(
     }
 
     // 5. Recompute brief version snapshot & project risk/priority
-    const refreshedItems = await tx
+    const rawRefreshedItems = await tx
       .select()
       .from(briefItems)
       .where(eq(briefItems.projectId, project.id))
       .orderBy(asc(briefItems.sortOrder));
+    const refreshedItems = rawRefreshedItems.map((i) => decryptBriefItemRow(i));
 
     const updatedDeadlineText =
       resolution.deadlineText ?? latestProject.deadlineText;
@@ -371,12 +403,22 @@ async function executeResolveClientReplyJob(
         ? recalculated.triageStatus
         : latestProject.triageStatus;
 
-    await tx
-      .update(projects)
-      .set({
+    const encProjectPatch = encryptProjectFields(
+      project.id,
+      latestProject.workspaceId,
+      {
         summary: resolution.summary,
         deadlineText: updatedDeadlineText,
         budgetText: updatedBudgetText,
+      },
+    );
+
+    await tx
+      .update(projects)
+      .set({
+        summary: encProjectPatch.summary,
+        deadlineText: encProjectPatch.deadlineText,
+        budgetText: encProjectPatch.budgetText,
         priorityScore: recalculated.priorityScore,
         riskLevel: recalculated.riskLevel,
         triageStatus: nextTriageStatus,
@@ -394,13 +436,19 @@ async function executeResolveClientReplyJob(
       diffJson: diff,
     });
 
+    const versionId = newId();
+    const encVersion = encryptBriefVersionFields(versionId, project.id, {
+      snapshotJson: snapshot,
+      diffJson: diff,
+    });
+
     await tx.insert(briefVersions).values({
-      id: newId(),
+      id: versionId,
       projectId: project.id,
       versionNumber: nextVersion,
       sourceType: 'client_link_reply',
-      snapshotJson: snapshot,
-      diffJson: diff,
+      snapshotJson: encVersion.snapshotJson as BriefSnapshot,
+      diffJson: encVersion.diffJson as BriefDiff,
       integritySig,
       createdAt: now,
     });
@@ -427,17 +475,24 @@ async function executeResolveClientReplyJob(
       createdAt: now,
     });
 
+    const messageId = newId();
+    const messageMeta = {
+      providerUsed: resolution.providerUsed,
+      roundNumber: link.roundNumber,
+      versionNumber: nextVersion,
+    };
+    const encMessage = encryptProjectMessageFields(messageId, project.id, {
+      content: resolution.freelancerDigest,
+      metadataJson: messageMeta,
+    });
+
     await tx.insert(projectMessages).values({
-      id: newId(),
+      id: messageId,
       projectId: project.id,
       role: 'assistant',
       messageKind: 'client_reply_summary',
-      content: resolution.freelancerDigest,
-      metadataJson: {
-        providerUsed: resolution.providerUsed,
-        roundNumber: link.roundNumber,
-        versionNumber: nextVersion,
-      },
+      content: encMessage.content,
+      metadataJson: encMessage.metadataJson as Record<string, unknown>,
       createdAt: now,
     });
   });
@@ -448,13 +503,14 @@ async function executeAnalyzeBriefJob(
   signal?: AbortSignal,
 ): Promise<void> {
   const db = getDb();
-  const [project] = await db
+  const [rawProject] = await db
     .select()
     .from(projects)
     .where(eq(projects.id, job.projectId))
     .limit(1);
 
-  if (!project) return;
+  if (!rawProject) return;
+  const project = decryptProjectRow(rawProject);
 
   const analysis = await analyzeClientMessage({
     rawMessage: project.rawMessage,
@@ -491,17 +547,19 @@ async function executeAnalyzeBriefJob(
 
     if (!activeLock) return;
 
-    const [latestProject] = await tx
+    const [rawLatestProject] = await tx
       .select()
       .from(projects)
       .where(eq(projects.id, project.id))
       .limit(1);
-    if (!latestProject) return;
+    if (!rawLatestProject) return;
+    const latestProject = decryptProjectRow(rawLatestProject);
 
-    const existingItems = await tx
+    const rawExistingItems = await tx
       .select()
       .from(briefItems)
       .where(eq(briefItems.projectId, project.id));
+    const existingItems = rawExistingItems.map((i) => decryptBriefItemRow(i));
 
     const existingByFieldKey = new Map<string, (typeof existingItems)[number]>();
     for (const item of existingItems) {
@@ -528,12 +586,21 @@ async function executeAnalyzeBriefJob(
       if (existing) {
         if (existing.isLockedByFreelancer) continue;
         if (existing.value !== item.value || existing.status !== item.status) {
+          const nextVerbatim = item.verbatimQuote ?? existing.verbatimQuote;
+          const encExistingUpd = encryptBriefItemFields(
+            existing.id,
+            project.id,
+            {
+              value: item.value,
+              verbatimQuote: nextVerbatim,
+            },
+          );
           await tx
             .update(briefItems)
             .set({
-              value: item.value,
+              value: encExistingUpd.value,
               status: item.status,
-              verbatimQuote: item.verbatimQuote ?? existing.verbatimQuote,
+              verbatimQuote: encExistingUpd.verbatimQuote,
               quoteStart: item.quoteStart ?? existing.quoteStart,
               quoteEnd: item.quoteEnd ?? existing.quoteEnd,
               resolvedInVersion:
@@ -563,15 +630,20 @@ async function executeAnalyzeBriefJob(
       } else {
         maxSort += 1;
         const newItemId = newId();
+        const encNewItem = encryptBriefItemFields(newItemId, project.id, {
+          label: item.label,
+          value: item.value,
+          verbatimQuote: item.verbatimQuote,
+        });
         await tx.insert(briefItems).values({
           id: newItemId,
           projectId: project.id,
           category: item.category,
           fieldKey: item.fieldKey,
-          label: item.label,
-          value: item.value,
+          label: encNewItem.label,
+          value: encNewItem.value,
           status: item.status,
-          verbatimQuote: item.verbatimQuote,
+          verbatimQuote: encNewItem.verbatimQuote,
           quoteStart: item.quoteStart,
           quoteEnd: item.quoteEnd,
           isLockedByFreelancer: false,
@@ -587,11 +659,12 @@ async function executeAnalyzeBriefJob(
       }
     }
 
-    const refreshedItems = await tx
+    const rawRefreshedItems = await tx
       .select()
       .from(briefItems)
       .where(eq(briefItems.projectId, project.id))
       .orderBy(asc(briefItems.sortOrder));
+    const refreshedItems = rawRefreshedItems.map((i) => decryptBriefItemRow(i));
 
     const snapshot: BriefSnapshot = {
       summary: analysis.summary,
@@ -618,12 +691,22 @@ async function executeAnalyzeBriefJob(
       diffJson: diff,
     });
 
-    await tx
-      .update(projects)
-      .set({
+    const encProjectAnalyze = encryptProjectFields(
+      project.id,
+      latestProject.workspaceId,
+      {
         summary: analysis.summary,
         deadlineText: analysis.deadlineText,
         budgetText: analysis.budgetText,
+      },
+    );
+
+    await tx
+      .update(projects)
+      .set({
+        summary: encProjectAnalyze.summary,
+        deadlineText: encProjectAnalyze.deadlineText,
+        budgetText: encProjectAnalyze.budgetText,
         priorityScore: analysis.priorityScore,
         riskLevel: analysis.riskLevel,
         currentVersion: nextVersion,
@@ -632,13 +715,19 @@ async function executeAnalyzeBriefJob(
       })
       .where(eq(projects.id, project.id));
 
+    const versionId = newId();
+    const encVersion = encryptBriefVersionFields(versionId, project.id, {
+      snapshotJson: snapshot,
+      diffJson: diff,
+    });
+
     await tx.insert(briefVersions).values({
-      id: newId(),
+      id: versionId,
       projectId: project.id,
       versionNumber: nextVersion,
       sourceType: 'initial_analysis',
-      snapshotJson: snapshot,
-      diffJson: diff,
+      snapshotJson: encVersion.snapshotJson as BriefSnapshot,
+      diffJson: encVersion.diffJson as BriefDiff,
       integritySig,
       createdAt: now,
     });

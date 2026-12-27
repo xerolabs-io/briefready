@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { getDb } from '@/db';
 import { briefItems, clarificationLinks, projects } from '@/db/schema';
 import { createAnalyzedProject } from '@/lib/projects/create-project';
+import { filterDecryptedProjects } from '@/lib/projects/search';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import {
+  decryptBriefItemRow,
+  decryptProjectRow,
+} from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const createProjectSchema = z.object({
@@ -28,14 +33,15 @@ export async function GET(request: NextRequest) {
   const search = (request.nextUrl.searchParams.get('q') ?? '').trim().toLowerCase();
 
   const db = getDb();
-  const allProjects = await db
+  const rawProjects = await db
     .select()
     .from(projects)
     .where(eq(projects.workspaceId, ctx.workspace.id))
     .orderBy(desc(projects.priorityScore), desc(projects.createdAt));
 
+  const allProjects = rawProjects.map((p) => decryptProjectRow(p));
   const projectIds = allProjects.map((p) => p.id);
-  const [items, links] = projectIds.length
+  const [rawItems, links] = projectIds.length
     ? await Promise.all([
         db
           .select()
@@ -48,17 +54,9 @@ export async function GET(request: NextRequest) {
       ])
     : [[], []];
 
-  const enriched = allProjects
-    .filter((p) => {
-      if (statusFilter !== 'all' && p.triageStatus !== statusFilter) {
-        return false;
-      }
-      if (search) {
-        const hay = `${p.title} ${p.clientName} ${p.rawMessage}`.toLowerCase();
-        if (!hay.includes(search)) return false;
-      }
-      return true;
-    })
+  const items = rawItems.map((i) => decryptBriefItemRow(i));
+
+  const enriched = filterDecryptedProjects(allProjects, statusFilter, search)
     .map((p) => {
       const pItems = items.filter((i) => i.projectId === p.id);
       const activeLink = links.find(
