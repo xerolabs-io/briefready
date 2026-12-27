@@ -10,6 +10,11 @@ import {
   signClarificationLink,
   signProjectDocument,
 } from '@/lib/security/integrity';
+import {
+  decryptBriefVersionFields,
+  decryptClarificationLinkFields,
+  decryptProjectDocumentFields,
+} from '@/lib/security/project-crypto';
 
 export async function backfillRecordIntegritySeals(
   executor?: DbClient,
@@ -32,12 +37,18 @@ export async function backfillRecordIntegritySeals(
   ]);
 
   for (const row of unsealedVersions) {
+    const plain = decryptBriefVersionFields({
+      id: row.id,
+      projectId: row.projectId,
+      snapshotJson: row.snapshotJson,
+      diffJson: row.diffJson,
+    });
     const sig = signBriefVersion({
       projectId: row.projectId,
       versionNumber: row.versionNumber,
       sourceType: row.sourceType,
-      snapshotJson: row.snapshotJson,
-      diffJson: row.diffJson,
+      snapshotJson: plain.snapshotJson,
+      diffJson: plain.diffJson,
     });
     await db
       .update(briefVersions)
@@ -46,14 +57,22 @@ export async function backfillRecordIntegritySeals(
   }
 
   for (const row of unsealedDocs) {
-    const sig = signProjectDocument({
-      workspaceId: row.workspaceId,
+    const plain = decryptProjectDocumentFields({
+      id: row.id,
       projectId: row.projectId,
-      docType: row.docType,
       title: row.title,
       subtitle: row.subtitle,
       sectionsJson: row.sectionsJson,
       disclaimer: row.disclaimer,
+    });
+    const sig = signProjectDocument({
+      workspaceId: row.workspaceId,
+      projectId: row.projectId,
+      docType: row.docType,
+      title: plain.title,
+      subtitle: plain.subtitle,
+      sectionsJson: plain.sectionsJson,
+      disclaimer: plain.disclaimer,
     });
     await db
       .update(projectDocuments)
@@ -62,12 +81,18 @@ export async function backfillRecordIntegritySeals(
   }
 
   for (const row of unsealedLinks) {
+    const plain = decryptClarificationLinkFields({
+      id: row.id,
+      projectId: row.projectId,
+      introMessage: row.introMessage,
+      clientNote: row.clientNote,
+    });
     const sig = signClarificationLink({
       id: row.id,
       projectId: row.projectId,
       token: row.token,
       roundNumber: row.roundNumber,
-      introMessage: row.introMessage,
+      introMessage: plain.introMessage,
     });
     await db
       .update(clarificationLinks)
