@@ -19,6 +19,53 @@ import {
   signClarificationLink,
   signProjectDocument,
 } from '@/lib/security/integrity';
+import {
+  encryptBriefItemFields,
+  encryptBriefVersionFields,
+  encryptClarificationLinkFields,
+  encryptClarificationQuestionFields,
+  encryptProjectDocumentFields,
+  encryptProjectFields,
+  encryptProjectMessageFields,
+} from '@/lib/security/project-crypto';
+
+function encryptSeedItems<
+  T extends {
+    id: string;
+    projectId: string;
+    label: string;
+    value: string;
+    verbatimQuote: string | null;
+  },
+>(rows: T[]): T[] {
+  return rows.map((row) => ({
+    ...row,
+    ...encryptBriefItemFields(row.id, row.projectId, {
+      label: row.label,
+      value: row.value,
+      verbatimQuote: row.verbatimQuote,
+    }),
+  }));
+}
+
+function encryptSeedQuestions<
+  T extends {
+    id: string;
+    linkId: string;
+    questionText: string;
+    whyItMatters?: string | null;
+    answerText?: string | null;
+  },
+>(rows: T[]): T[] {
+  return rows.map((row) => ({
+    ...row,
+    ...encryptClarificationQuestionFields(row.id, row.linkId, {
+      questionText: row.questionText,
+      whyItMatters: row.whyItMatters ?? null,
+      answerText: row.answerText ?? null,
+    }),
+  }));
+}
 
 function locateQuote(
   rawMessage: string,
@@ -68,17 +115,19 @@ export async function seedDemoWorkspaceProjects(
     await tx.insert(projects).values({
       id: p1Id,
       workspaceId,
-      title: 'Modern Business Site + Payments',
-      clientName: 'Aarav Mehta (Northstar Retail)',
+      ...encryptProjectFields(p1Id, workspaceId, {
+        title: 'Modern Business Site + Payments',
+        clientName: 'Aarav Mehta (Northstar Retail)',
+        rawMessage: p1Raw,
+        summary:
+          'Client wants a responsive web app with authentication, admin dashboard, and Stripe billing, but core scope, copy ownership, and timeline feasibility remain unresolved.',
+        deadlineText: 'Unclear ("ASAP" / "by this Friday")',
+        budgetText: '~$400 (conflicts with full-stack scope)',
+      }),
       sourceChannel: 'demo',
-      rawMessage: p1Raw,
       triageStatus: 'needs_reply',
       riskLevel: 'high',
       priorityScore: 94,
-      summary:
-        'Client wants a responsive web app with authentication, admin dashboard, and Stripe billing, but core scope, copy ownership, and timeline feasibility remain unresolved.',
-      deadlineText: 'Unclear ("ASAP" / "by this Friday")',
-      budgetText: '~$400 (conflicts with full-stack scope)',
       estimatedHoursMin: 28,
       estimatedHoursMax: 40,
       isCommitted: false,
@@ -157,7 +206,7 @@ export async function seedDemoWorkspaceProjects(
       },
     ];
 
-    await tx.insert(briefItems).values(p1Items);
+    await tx.insert(briefItems).values(encryptSeedItems(p1Items));
 
     const p1Snapshot: BriefSnapshot = {
       summary:
@@ -177,12 +226,15 @@ export async function seedDemoWorkspaceProjects(
       })),
     };
 
+    const p1VerId = newId();
     await tx.insert(briefVersions).values({
-      id: newId(),
+      id: p1VerId,
       projectId: p1Id,
       versionNumber: 1,
       sourceType: 'seed',
-      snapshotJson: p1Snapshot,
+      snapshotJson: encryptBriefVersionFields(p1VerId, p1Id, {
+        snapshotJson: p1Snapshot,
+      }).snapshotJson as BriefSnapshot,
       diffJson: null,
       integritySig: signBriefVersion({
         projectId: p1Id,
@@ -228,7 +280,9 @@ export async function seedDemoWorkspaceProjects(
       token: p1Token,
       roundNumber: 1,
       status: 'draft',
-      introMessage: p1Intro,
+      ...encryptClarificationLinkFields(p1LinkId, p1Id, {
+        introMessage: p1Intro,
+      }),
       integritySig: signClarificationLink({
         id: p1LinkId,
         projectId: p1Id,
@@ -239,45 +293,47 @@ export async function seedDemoWorkspaceProjects(
       expiresAt: daysFromNow(7),
     });
 
-    await tx.insert(clarificationQuestions).values([
-      {
-        id: newId(),
-        linkId: p1LinkId,
-        briefItemId: p1Items[3].id,
-        priorityOrder: 1,
-        questionText:
-          'Building client login, admin dashboard, and Stripe integration typically takes 28–40 hours. Should we launch a simpler phase-1 scope within $400, or adjust the budget and target date?',
-        whyItMatters:
-          'Resolves the scope vs. budget contradiction before starting build work.',
-      },
-      {
-        id: newId(),
-        linkId: p1LinkId,
-        briefItemId: p1Items[2].id,
-        priorityOrder: 2,
-        questionText:
-          'What target launch date works if we phase the login and dashboard after the core site goes live?',
-        whyItMatters: 'Replaces "ASAP / this Friday" with an achievable milestone.',
-      },
-      {
-        id: newId(),
-        linkId: p1LinkId,
-        briefItemId: p1Items[4].id,
-        priorityOrder: 3,
-        questionText:
-          'Who will provide the final logo files and page copy, and when will they be ready?',
-        whyItMatters: 'Prevents stalling mid-build waiting for branding and text.',
-      },
-      {
-        id: newId(),
-        linkId: p1LinkId,
-        briefItemId: p1Items[5].id,
-        priorityOrder: 4,
-        questionText:
-          'Which exact pages do you need at launch and what actions should admins perform in the dashboard?',
-        whyItMatters: 'Prevents open-ended page and feature expansion later.',
-      },
-    ]);
+    await tx.insert(clarificationQuestions).values(
+      encryptSeedQuestions([
+        {
+          id: newId(),
+          linkId: p1LinkId,
+          briefItemId: p1Items[3].id,
+          priorityOrder: 1,
+          questionText:
+            'Building client login, admin dashboard, and Stripe integration typically takes 28–40 hours. Should we launch a simpler phase-1 scope within $400, or adjust the budget and target date?',
+          whyItMatters:
+            'Resolves the scope vs. budget contradiction before starting build work.',
+        },
+        {
+          id: newId(),
+          linkId: p1LinkId,
+          briefItemId: p1Items[2].id,
+          priorityOrder: 2,
+          questionText:
+            'What target launch date works if we phase the login and dashboard after the core site goes live?',
+          whyItMatters: 'Replaces "ASAP / this Friday" with an achievable milestone.',
+        },
+        {
+          id: newId(),
+          linkId: p1LinkId,
+          briefItemId: p1Items[4].id,
+          priorityOrder: 3,
+          questionText:
+            'Who will provide the final logo files and page copy, and when will they be ready?',
+          whyItMatters: 'Prevents stalling mid-build waiting for branding and text.',
+        },
+        {
+          id: newId(),
+          linkId: p1LinkId,
+          briefItemId: p1Items[5].id,
+          priorityOrder: 4,
+          questionText:
+            'Which exact pages do you need at launch and what actions should admins perform in the dashboard?',
+          whyItMatters: 'Prevents open-ended page and feature expansion later.',
+        },
+      ]),
+    );
 
     // -----------------------------------------------------------------------
     // Project 2: Waiting on Client Reply (Active /q/<token> link)
@@ -289,17 +345,19 @@ export async function seedDemoWorkspaceProjects(
     await tx.insert(projects).values({
       id: p2Id,
       workspaceId,
-      title: 'SaaS Landing + Waitlist Funnel',
-      clientName: 'Elena Vance (PulseOps)',
+      ...encryptProjectFields(p2Id, workspaceId, {
+        title: 'SaaS Landing + Waitlist Funnel',
+        clientName: 'Elena Vance (PulseOps)',
+        rawMessage: p2Raw,
+        summary:
+          'Next.js SaaS landing page with waitlist capture and PostHog events. Awaiting client reply on exact launch date, copy source, and tier details.',
+        deadlineText: 'To be confirmed ("before our Product Hunt launch")',
+        budgetText: 'To be confirmed',
+      }),
       sourceChannel: 'demo',
-      rawMessage: p2Raw,
       triageStatus: 'needs_reply',
       riskLevel: 'medium',
       priorityScore: 68,
-      summary:
-        'Next.js SaaS landing page with waitlist capture and PostHog events. Awaiting client reply on exact launch date, copy source, and tier details.',
-      deadlineText: 'To be confirmed ("before our Product Hunt launch")',
-      budgetText: 'To be confirmed',
       estimatedHoursMin: 10,
       estimatedHoursMax: 14,
       isCommitted: false,
@@ -367,7 +425,7 @@ export async function seedDemoWorkspaceProjects(
       },
     ];
 
-    await tx.insert(briefItems).values(p2Items);
+    await tx.insert(briefItems).values(encryptSeedItems(p2Items));
 
     const p2Snapshot: BriefSnapshot = {
       summary:
@@ -387,12 +445,15 @@ export async function seedDemoWorkspaceProjects(
       })),
     };
 
+    const p2VerId = newId();
     await tx.insert(briefVersions).values({
-      id: newId(),
+      id: p2VerId,
       projectId: p2Id,
       versionNumber: 1,
       sourceType: 'seed',
-      snapshotJson: p2Snapshot,
+      snapshotJson: encryptBriefVersionFields(p2VerId, p2Id, {
+        snapshotJson: p2Snapshot,
+      }).snapshotJson as BriefSnapshot,
       diffJson: null,
       integritySig: signBriefVersion({
         projectId: p2Id,
@@ -413,7 +474,9 @@ export async function seedDemoWorkspaceProjects(
       token: p2Token,
       roundNumber: 1,
       status: 'active',
-      introMessage: p2Intro,
+      ...encryptClarificationLinkFields(p2LinkId, p2Id, {
+        introMessage: p2Intro,
+      }),
       integritySig: signClarificationLink({
         id: p2LinkId,
         projectId: p2Id,
@@ -424,40 +487,46 @@ export async function seedDemoWorkspaceProjects(
       expiresAt: daysFromNow(7),
     });
 
-    await tx.insert(clarificationQuestions).values([
-      {
-        id: newId(),
-        linkId: p2LinkId,
-        briefItemId: p2Items[2].id,
-        priorityOrder: 1,
-        questionText: 'What exact calendar date is your Product Hunt launch, and when do you need staging ready for review?',
-        whyItMatters: 'Turns "soonish" into a locked milestone schedule.',
-      },
-      {
-        id: newId(),
-        linkId: p2LinkId,
-        briefItemId: p2Items[3].id,
-        priorityOrder: 2,
-        questionText: 'Will your team provide final landing copy and pricing tier numbers, or should copywriting be scoped separately?',
-        whyItMatters: 'Prevents launch delays waiting on unfinished messaging.',
-      },
-      {
-        id: newId(),
-        linkId: p2LinkId,
-        briefItemId: p2Items[4].id,
-        priorityOrder: 3,
-        questionText: 'What is your approved budget range for this initial landing + waitlist release?',
-        whyItMatters: 'Aligns polish level and custom animations with budget.',
-      },
-      {
-        id: newId(),
-        linkId: p2LinkId,
-        briefItemId: p2Items[0].id,
-        priorityOrder: 4,
-        questionText: 'Where should waitlist signups be stored (e.g., Resend audience, Postgres, or CSV export)?',
-        whyItMatters: 'Avoids rework on the signup backend after UI approval.',
-      },
-    ]);
+    await tx.insert(clarificationQuestions).values(
+      encryptSeedQuestions([
+        {
+          id: newId(),
+          linkId: p2LinkId,
+          briefItemId: p2Items[2].id,
+          priorityOrder: 1,
+          questionText:
+            'What exact calendar date is your Product Hunt launch, and when do you need staging ready for review?',
+          whyItMatters: 'Turns "soonish" into a locked milestone schedule.',
+        },
+        {
+          id: newId(),
+          linkId: p2LinkId,
+          briefItemId: p2Items[3].id,
+          priorityOrder: 2,
+          questionText:
+            'Will your team provide final landing copy and pricing tier numbers, or should copywriting be scoped separately?',
+          whyItMatters: 'Prevents launch delays waiting on unfinished messaging.',
+        },
+        {
+          id: newId(),
+          linkId: p2LinkId,
+          briefItemId: p2Items[4].id,
+          priorityOrder: 3,
+          questionText:
+            'What is your approved budget range for this initial landing + waitlist release?',
+          whyItMatters: 'Aligns polish level and custom animations with budget.',
+        },
+        {
+          id: newId(),
+          linkId: p2LinkId,
+          briefItemId: p2Items[0].id,
+          priorityOrder: 4,
+          questionText:
+            'Where should waitlist signups be stored (e.g., Resend audience, Postgres, or CSV export)?',
+          whyItMatters: 'Avoids rework on the signup backend after UI approval.',
+        },
+      ]),
+    );
 
     await tx.insert(tasks).values([
       {
@@ -507,17 +576,19 @@ export async function seedDemoWorkspaceProjects(
     await tx.insert(projects).values({
       id: p3Id,
       workspaceId,
-      title: 'Checkout Speed & CWV Optimization',
-      clientName: 'Marcus Chen (Kuro Gear)',
+      ...encryptProjectFields(p3Id, workspaceId, {
+        title: 'Checkout Speed & CWV Optimization',
+        clientName: 'Marcus Chen (Kuro Gear)',
+        rawMessage: p3Raw,
+        summary:
+          'Confirmed scope to optimize Shopify checkout extension and product-page LCP/INP. Fixed $1,200 budget, staging & Figma provided, delivery locked for Jan 12.',
+        deadlineText: 'Jan 12 (Confirmed)',
+        budgetText: '$1,200 fixed (Confirmed)',
+      }),
       sourceChannel: 'demo',
-      rawMessage: p3Raw,
       triageStatus: 'ready_to_build',
       riskLevel: 'low',
       priorityScore: 24,
-      summary:
-        'Confirmed scope to optimize Shopify checkout extension and product-page LCP/INP. Fixed $1,200 budget, staging & Figma provided, delivery locked for Jan 12.',
-      deadlineText: 'Jan 12 (Confirmed)',
-      budgetText: '$1,200 fixed (Confirmed)',
       estimatedHoursMin: 14,
       estimatedHoursMax: 16,
       isCommitted: true,
@@ -576,7 +647,7 @@ export async function seedDemoWorkspaceProjects(
       },
     ];
 
-    await tx.insert(briefItems).values(p3Items);
+    await tx.insert(briefItems).values(encryptSeedItems(p3Items));
 
     const p3Snap1: BriefSnapshot = {
       summary: 'Initial brief pending deadline and staging access confirmation.',
@@ -631,13 +702,23 @@ export async function seedDemoWorkspaceProjects(
       dropped: [],
     };
 
+    const p3V1Id = newId();
+    const p3V2Id = newId();
+    const encV1 = encryptBriefVersionFields(p3V1Id, p3Id, {
+      snapshotJson: p3Snap1,
+    });
+    const encV2 = encryptBriefVersionFields(p3V2Id, p3Id, {
+      snapshotJson: p3Snap2,
+      diffJson: p3Diff2,
+    });
+
     await tx.insert(briefVersions).values([
       {
-        id: newId(),
+        id: p3V1Id,
         projectId: p3Id,
         versionNumber: 1,
         sourceType: 'initial_analysis',
-        snapshotJson: p3Snap1,
+        snapshotJson: encV1.snapshotJson as BriefSnapshot,
         diffJson: null,
         integritySig: signBriefVersion({
           projectId: p3Id,
@@ -648,12 +729,12 @@ export async function seedDemoWorkspaceProjects(
         }),
       },
       {
-        id: newId(),
+        id: p3V2Id,
         projectId: p3Id,
         versionNumber: 2,
         sourceType: 'client_link_reply',
-        snapshotJson: p3Snap2,
-        diffJson: p3Diff2,
+        snapshotJson: encV2.snapshotJson as BriefSnapshot,
+        diffJson: encV2.diffJson as typeof p3Diff2,
         integritySig: signBriefVersion({
           projectId: p3Id,
           versionNumber: 2,
@@ -719,8 +800,10 @@ export async function seedDemoWorkspaceProjects(
       token: p3Token,
       roundNumber: 1,
       status: 'submitted',
-      introMessage: p3Intro,
-      clientNote: 'Both confirmed — excited to start!',
+      ...encryptClarificationLinkFields(p3LinkId, p3Id, {
+        introMessage: p3Intro,
+        clientNote: 'Both confirmed — excited to start!',
+      }),
       integritySig: signClarificationLink({
         id: p3LinkId,
         projectId: p3Id,
@@ -732,30 +815,32 @@ export async function seedDemoWorkspaceProjects(
       expiresAt: daysFromNow(7),
     });
 
-    await tx.insert(clarificationQuestions).values([
-      {
-        id: newId(),
-        linkId: p3LinkId,
-        briefItemId: p3Items[1].id,
-        priorityOrder: 1,
-        questionText: 'What exact calendar date should optimization go live?',
-        whyItMatters: 'Prevents milestone drift around campaign traffic.',
-        answerText: 'Target completion is Jan 12 before our promo newsletter.',
-        answerClarity: 'confirmed',
-        answeredAt: minutesAgo(35),
-      },
-      {
-        id: newId(),
-        linkId: p3LinkId,
-        briefItemId: p3Items[3].id,
-        priorityOrder: 2,
-        questionText: 'When will Shopify staging credentials and Figma specs be ready?',
-        whyItMatters: 'Avoids blocked engineering days waiting on store access.',
-        answerText: 'Staging store access and Figma specs are ready today.',
-        answerClarity: 'confirmed',
-        answeredAt: minutesAgo(35),
-      },
-    ]);
+    await tx.insert(clarificationQuestions).values(
+      encryptSeedQuestions([
+        {
+          id: newId(),
+          linkId: p3LinkId,
+          briefItemId: p3Items[1].id,
+          priorityOrder: 1,
+          questionText: 'What exact calendar date should optimization go live?',
+          whyItMatters: 'Prevents milestone drift around campaign traffic.',
+          answerText: 'Target completion is Jan 12 before our promo newsletter.',
+          answerClarity: 'confirmed',
+          answeredAt: minutesAgo(35),
+        },
+        {
+          id: newId(),
+          linkId: p3LinkId,
+          briefItemId: p3Items[3].id,
+          priorityOrder: 2,
+          questionText: 'When will Shopify staging credentials and Figma specs be ready?',
+          whyItMatters: 'Avoids blocked engineering days waiting on store access.',
+          answerText: 'Staging store access and Figma specs are ready today.',
+          answerClarity: 'confirmed',
+          answeredAt: minutesAgo(35),
+        },
+      ]),
+    );
 
     const p3DocId = newId();
     const p3DocTitle = 'Checkout Speed & CWV Optimization — Scope Agreement';
@@ -782,13 +867,14 @@ export async function seedDemoWorkspaceProjects(
       },
     ];
 
-    await tx.insert(projectMessages).values([
+    const seedMessages = [
       {
         id: newId(),
         projectId: p1Id,
         role: 'freelancer',
         messageKind: 'intake_note',
         content: p1Raw,
+        metadataJson: null as Record<string, unknown> | null,
         createdAt: hoursAgo(6),
       },
       {
@@ -798,6 +884,7 @@ export async function seedDemoWorkspaceProjects(
         messageKind: 'ai_analysis',
         content:
           'I reviewed Aarav Mehta\'s brief. Confirmed client login, admin dashboard, and Stripe integration, and flagged 4 open gaps—most notably that ~$400 and "by this Friday" conflicts with a 28–40h full-stack scope. Review or refine the 4 draft questions on the right, or ask me to reword them before generating the client link.',
+        metadataJson: null as Record<string, unknown> | null,
         createdAt: hoursAgo(6),
       },
       {
@@ -806,6 +893,7 @@ export async function seedDemoWorkspaceProjects(
         role: 'freelancer',
         messageKind: 'intake_note',
         content: p2Raw,
+        metadataJson: null as Record<string, unknown> | null,
         createdAt: hoursAgo(3),
       },
       {
@@ -815,6 +903,7 @@ export async function seedDemoWorkspaceProjects(
         messageKind: 'ai_analysis',
         content:
           'Confirmed Next.js landing page and PostHog tracking requirements. Your 4 clarification questions have been approved and sent—waiting on Elena Vance to confirm the launch date, pricing copy ownership, and budget.',
+        metadataJson: null as Record<string, unknown> | null,
         createdAt: hoursAgo(3),
       },
       {
@@ -823,6 +912,7 @@ export async function seedDemoWorkspaceProjects(
         role: 'freelancer',
         messageKind: 'intake_note',
         content: p3Raw,
+        metadataJson: null as Record<string, unknown> | null,
         createdAt: hoursAgo(18),
       },
       {
@@ -842,20 +932,39 @@ export async function seedDemoWorkspaceProjects(
             sections: p3DocSections,
             disclaimer: p3DocDisclaimer,
           },
-        },
+        } as Record<string, unknown>,
         createdAt: minutesAgo(34),
       },
-    ]);
+    ].map((msg) => {
+      const encMsg = encryptProjectMessageFields(msg.id, msg.projectId, {
+        content: msg.content,
+        metadataJson: msg.metadataJson,
+      });
+      return {
+        ...msg,
+        content: encMsg.content,
+        metadataJson: encMsg.metadataJson as Record<string, unknown> | null,
+      };
+    });
+
+    await tx.insert(projectMessages).values(seedMessages);
+
+    const encDocFields = encryptProjectDocumentFields(p3DocId, p3Id, {
+      title: p3DocTitle,
+      subtitle: p3DocSubtitle,
+      sectionsJson: p3DocSections,
+      disclaimer: p3DocDisclaimer,
+    });
 
     await tx.insert(projectDocuments).values({
       id: p3DocId,
       workspaceId,
       projectId: p3Id,
       docType: 'agreement',
-      title: p3DocTitle,
-      subtitle: p3DocSubtitle,
-      sectionsJson: p3DocSections,
-      disclaimer: p3DocDisclaimer,
+      title: encDocFields.title,
+      subtitle: encDocFields.subtitle,
+      sectionsJson: encDocFields.sectionsJson as typeof p3DocSections,
+      disclaimer: encDocFields.disclaimer,
       integritySig: signProjectDocument({
         workspaceId,
         projectId: p3Id,

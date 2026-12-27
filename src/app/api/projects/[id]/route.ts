@@ -26,6 +26,21 @@ import {
   annotateDocumentIntegrity,
   annotateVersionIntegrity,
 } from '@/lib/security/integrity-views';
+import {
+  decryptBriefItemRow,
+  decryptBriefVersionRow,
+  decryptClarificationLinkRow,
+  decryptClarificationQuestionRow,
+  decryptProjectDocumentRow,
+  decryptProjectMessageRow,
+  decryptProjectRow,
+  encryptBriefItemFields,
+  encryptBriefVersionFields,
+  encryptClarificationLinkFields,
+  encryptClarificationQuestionFields,
+  encryptProjectFields,
+  encryptProjectMessageFields,
+} from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
@@ -84,7 +99,7 @@ const patchProjectSchema = z.object({
 
 async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
   const db = getDb();
-  const [project] = await db
+  const [rawProject] = await db
     .select()
     .from(projects)
     .where(
@@ -92,15 +107,16 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
     )
     .limit(1);
 
-  if (!project) return null;
+  if (!rawProject) return null;
+  const project = decryptProjectRow(rawProject);
 
   const [
-    items,
-    versions,
-    links,
+    rawItems,
+    rawVersions,
+    rawLinks,
     projectTasks,
-    messages,
-    documents,
+    rawMessages,
+    rawDocuments,
     allWorkspaceProjects,
   ] = await Promise.all([
     db
@@ -145,14 +161,21 @@ async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
       .where(eq(projects.workspaceId, workspaceId)),
   ]);
 
-  const linkIds = links.map((l) => l.id);
-  const questions = linkIds.length
+  const linkIds = rawLinks.map((l) => l.id);
+  const rawQuestions = linkIds.length
     ? await db
         .select()
         .from(clarificationQuestions)
         .where(inArray(clarificationQuestions.linkId, linkIds))
         .orderBy(asc(clarificationQuestions.priorityOrder))
     : [];
+
+  const items = rawItems.map((row) => decryptBriefItemRow(row));
+  const versions = rawVersions.map((row) => decryptBriefVersionRow(row));
+  const links = rawLinks.map((row) => decryptClarificationLinkRow(row));
+  const questions = rawQuestions.map((row) => decryptClarificationQuestionRow(row));
+  const messages = rawMessages.map((row) => decryptProjectMessageRow(row));
+  const documents = rawDocuments.map((row) => decryptProjectDocumentRow(row));
 
   const committedHoursElsewhere = allWorkspaceProjects
     .filter(
@@ -240,7 +263,7 @@ export async function PATCH(
   }
 
   const db = getDb();
-  const [existing] = await db
+  const [rawExisting] = await db
     .select()
     .from(projects)
     .where(
@@ -251,9 +274,10 @@ export async function PATCH(
     )
     .limit(1);
 
-  if (!existing) {
+  if (!rawExisting) {
     return Response.json({ error: 'Project not found' }, { status: 404 });
   }
+  const existing = decryptProjectRow(rawExisting);
 
   await db.transaction(async (tx) => {
     const projectUpdates: Partial<typeof projects.$inferInsert> = {
@@ -314,12 +338,16 @@ export async function PATCH(
         .limit(1);
 
       if (qLink) {
-        const qUpdates: Partial<typeof clarificationQuestions.$inferInsert> = {
-          questionText: parsed.data.questionEdit.questionText,
-        };
-        if (parsed.data.questionEdit.whyItMatters !== undefined) {
-          qUpdates.whyItMatters = parsed.data.questionEdit.whyItMatters;
-        }
+        const qUpdates = encryptClarificationQuestionFields(
+          parsed.data.questionEdit.questionId,
+          qLink.id,
+          {
+            questionText: parsed.data.questionEdit.questionText,
+            ...(parsed.data.questionEdit.whyItMatters !== undefined
+              ? { whyItMatters: parsed.data.questionEdit.whyItMatters }
+              : {}),
+          },
+        );
         await tx
           .update(clarificationQuestions)
           .set(qUpdates)
@@ -345,7 +373,9 @@ export async function PATCH(
         await tx
           .update(clarificationLinks)
           .set({
-            introMessage: nextIntro,
+            ...encryptClarificationLinkFields(existingIntroLink.id, id, {
+              introMessage: nextIntro,
+            }),
             integritySig: signClarificationLink({
               id: existingIntroLink.id,
               projectId: id,
@@ -382,7 +412,9 @@ export async function PATCH(
             token: newToken,
             roundNumber: nextRound,
             status: 'draft',
-            introMessage: newIntro,
+            ...encryptClarificationLinkFields(newLinkId, id, {
+              introMessage: newIntro,
+            }),
             integritySig: signClarificationLink({
               id: newLinkId,
               projectId: id,
@@ -402,13 +434,16 @@ export async function PATCH(
         .where(eq(clarificationQuestions.linkId, targetLink.id));
 
       if (currentQuestions.length < 10) {
+        const newQId = newId();
         await tx.insert(clarificationQuestions).values({
-          id: newId(),
+          id: newQId,
           linkId: targetLink.id,
           briefItemId: null,
           priorityOrder: currentQuestions.length + 1,
-          questionText: parsed.data.questionAdd.questionText,
-          whyItMatters: parsed.data.questionAdd.whyItMatters ?? null,
+          ...encryptClarificationQuestionFields(newQId, targetLink.id, {
+            questionText: parsed.data.questionAdd.questionText,
+            whyItMatters: parsed.data.questionAdd.whyItMatters ?? null,
+          }),
         });
       }
     }
@@ -482,7 +517,9 @@ export async function PATCH(
           token: newToken,
           roundNumber: nextRound,
           status: 'draft',
-          introMessage: newIntro,
+          ...encryptClarificationLinkFields(newLinkId, id, {
+            introMessage: newIntro,
+          }),
           integritySig: signClarificationLink({
             id: newLinkId,
             projectId: id,
@@ -496,7 +533,7 @@ export async function PATCH(
     }
 
     if (parsed.data.approveLink) {
-      const [target] = await tx
+      const [rawTarget] = await tx
         .select()
         .from(clarificationLinks)
         .where(
@@ -507,6 +544,7 @@ export async function PATCH(
         )
         .limit(1);
 
+      const target = rawTarget ? decryptClarificationLinkRow(rawTarget) : null;
       if (target && target.status === 'draft') {
         const now = new Date();
         const activeToken = target.token || newClarificationToken();
@@ -541,19 +579,22 @@ export async function PATCH(
           createdAt: now,
         });
 
+        const msgId = newId();
         await tx.insert(projectMessages).values({
-          id: newId(),
+          id: msgId,
           projectId: id,
           role: 'assistant',
           messageKind: 'follow_up_draft',
-          content: `Approved! Your shareable client link with ${qs.length} question${qs.length === 1 ? '' : 's'} is now active. You can copy the ready-to-send message or review the Questions & Replies tab anytime.`,
+          ...encryptProjectMessageFields(msgId, id, {
+            content: `Approved! Your shareable client link with ${qs.length} question${qs.length === 1 ? '' : 's'} is now active. You can copy the ready-to-send message or review the Questions & Replies tab anytime.`,
+          }),
           createdAt: now,
         });
       }
     }
 
     if (parsed.data.itemEdit) {
-      const [prevItem] = await tx
+      const [rawPrevItem] = await tx
         .select()
         .from(briefItems)
         .where(
@@ -564,6 +605,7 @@ export async function PATCH(
         )
         .limit(1);
 
+      const prevItem = rawPrevItem ? decryptBriefItemRow(rawPrevItem) : null;
       if (prevItem) {
         const nextVersion = existing.currentVersion + 1;
         const lock = parsed.data.itemEdit.lock ?? true;
@@ -571,7 +613,9 @@ export async function PATCH(
         await tx
           .update(briefItems)
           .set({
-            value: parsed.data.itemEdit.value,
+            ...encryptBriefItemFields(prevItem.id, id, {
+              value: parsed.data.itemEdit.value,
+            }),
             status: parsed.data.itemEdit.status,
             isLockedByFreelancer: lock,
             resolvedInVersion:
@@ -599,11 +643,12 @@ export async function PATCH(
             ),
           );
 
-        const updatedItems = await tx
+        const rawUpdatedItems = await tx
           .select()
           .from(briefItems)
           .where(eq(briefItems.projectId, id))
           .orderBy(asc(briefItems.sortOrder));
+        const updatedItems = rawUpdatedItems.map((i) => decryptBriefItemRow(i));
 
         const signals = scanMessageSignals(existing.rawMessage);
         const recalculated = computePriorityAndRisk(
@@ -680,13 +725,19 @@ export async function PATCH(
           dropped: [],
         };
 
+        const versionId = newId();
+        const encVer = encryptBriefVersionFields(versionId, id, {
+          snapshotJson: snapshot,
+          diffJson: diff,
+        });
+
         await tx.insert(briefVersions).values({
-          id: newId(),
+          id: versionId,
           projectId: id,
           versionNumber: nextVersion,
           sourceType: 'manual_edit',
-          snapshotJson: snapshot,
-          diffJson: diff,
+          snapshotJson: encVer.snapshotJson as BriefSnapshot,
+          diffJson: encVer.diffJson as BriefDiff,
           integritySig: signBriefVersion({
             projectId: id,
             versionNumber: nextVersion,
@@ -720,7 +771,7 @@ export async function PATCH(
 
     await tx
       .update(projects)
-      .set(projectUpdates)
+      .set(encryptProjectFields(id, existing.workspaceId, projectUpdates))
       .where(eq(projects.id, id));
   });
 

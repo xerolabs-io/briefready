@@ -23,11 +23,11 @@ test('encrypt/decrypt codecs round-trip all 7 project pipeline tables cleanly', 
     deadlineText: 'To be confirmed',
     budgetText: '~$400 (conflict)',
   };
-  const encProject = {
-    id: projectId,
+  const encProject = cryptoMod.encryptProjectFields(
+    projectId,
     workspaceId,
-    ...cryptoMod.encryptProjectFields(projectId, workspaceId, plainProject),
-  };
+    plainProject,
+  );
   assert.ok(cryptoMod.isEncryptedString(encProject.title));
   assert.ok(cryptoMod.isEncryptedString(encProject.clientName));
   assert.ok(cryptoMod.isEncryptedString(encProject.rawMessage));
@@ -55,11 +55,11 @@ test('encrypt/decrypt codecs round-trip all 7 project pipeline tables cleanly', 
     value: 'Stripe Connect onboarding',
     verbatimQuote: null,
   };
-  const encItem = {
-    id: itemId,
+  const encItem = cryptoMod.encryptBriefItemFields(
+    itemId,
     projectId,
-    ...cryptoMod.encryptBriefItemFields(itemId, projectId, plainItem),
-  };
+    plainItem,
+  );
   assert.ok(cryptoMod.isEncryptedString(encItem.label));
   assert.ok(cryptoMod.isEncryptedString(encItem.value));
   assert.equal(encItem.verbatimQuote, null);

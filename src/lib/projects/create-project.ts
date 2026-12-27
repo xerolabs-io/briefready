@@ -19,6 +19,16 @@ import {
   signBriefVersion,
   signClarificationLink,
 } from '@/lib/security/integrity';
+import {
+  decryptClarificationLinkRow,
+  decryptProjectRow,
+  encryptBriefItemFields,
+  encryptBriefVersionFields,
+  encryptClarificationLinkFields,
+  encryptClarificationQuestionFields,
+  encryptProjectFields,
+  encryptProjectMessageFields,
+} from '@/lib/security/project-crypto';
 
 export interface CreateProjectInput {
   workspaceId: string;
@@ -47,23 +57,26 @@ export async function createAnalyzedProject(
   const db = executor ?? getDb();
   const now = new Date();
   const projectId = newId();
+  const cleanRawMessage = input.rawMessage.trim();
 
   return db.transaction(async (tx) => {
-    const [project] = await tx
+    const [projectRow] = await tx
       .insert(projects)
       .values({
         id: projectId,
         workspaceId: input.workspaceId,
-        title: analysis.title,
-        clientName: analysis.clientName,
+        ...encryptProjectFields(projectId, input.workspaceId, {
+          title: analysis.title,
+          clientName: analysis.clientName,
+          rawMessage: cleanRawMessage,
+          summary: analysis.summary,
+          deadlineText: analysis.deadlineText,
+          budgetText: analysis.budgetText,
+        }),
         sourceChannel: input.sourceChannel ?? 'paste',
-        rawMessage: input.rawMessage.trim(),
         triageStatus: analysis.triageStatus,
         riskLevel: analysis.riskLevel,
         priorityScore: analysis.priorityScore,
-        summary: analysis.summary,
-        deadlineText: analysis.deadlineText,
-        budgetText: analysis.budgetText,
         estimatedHoursMin: analysis.estimatedHoursMin,
         estimatedHoursMax: analysis.estimatedHoursMax,
         isCommitted: false,
@@ -72,7 +85,7 @@ export async function createAnalyzedProject(
       })
       .returning();
 
-    const itemRows = analysis.items.map((item) => ({
+    const plainItemRows = analysis.items.map((item) => ({
       id: newId(),
       projectId,
       category: item.category,
@@ -88,12 +101,21 @@ export async function createAnalyzedProject(
       sortOrder: item.sortOrder,
     }));
 
-    if (itemRows.length > 0) {
-      await tx.insert(briefItems).values(itemRows);
+    if (plainItemRows.length > 0) {
+      await tx.insert(briefItems).values(
+        plainItemRows.map((row) => ({
+          ...row,
+          ...encryptBriefItemFields(row.id, projectId, {
+            label: row.label,
+            value: row.value,
+            verbatimQuote: row.verbatimQuote,
+          }),
+        })),
+      );
     }
 
     const fieldKeyToItemId = new Map<string, string>();
-    for (const row of itemRows) {
+    for (const row of plainItemRows) {
       if (row.fieldKey) {
         fieldKeyToItemId.set(row.fieldKey, row.id);
       }
@@ -105,7 +127,7 @@ export async function createAnalyzedProject(
       budgetText: analysis.budgetText,
       estimatedHoursMin: analysis.estimatedHoursMin,
       estimatedHoursMax: analysis.estimatedHoursMax,
-      items: itemRows.map((row) => ({
+      items: plainItemRows.map((row) => ({
         id: row.id,
         category: row.category,
         fieldKey: row.fieldKey,
@@ -124,12 +146,18 @@ export async function createAnalyzedProject(
       diffJson: null,
     });
 
+    const versionId = newId();
+    const encVersionFields = encryptBriefVersionFields(versionId, projectId, {
+      snapshotJson: snapshot,
+      diffJson: null,
+    });
+
     await tx.insert(briefVersions).values({
-      id: newId(),
+      id: versionId,
       projectId,
       versionNumber: 1,
       sourceType: 'initial_analysis',
-      snapshotJson: snapshot,
+      snapshotJson: encVersionFields.snapshotJson as BriefSnapshot,
       diffJson: null,
       integritySig: v1IntegritySig,
     });
@@ -172,31 +200,40 @@ export async function createAnalyzedProject(
           token: linkToken,
           roundNumber: 1,
           status: 'draft',
-          introMessage,
+          ...encryptClarificationLinkFields(linkId, projectId, {
+            introMessage,
+          }),
           integritySig: linkSig,
           expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
         })
         .returning();
 
-      activeLink = insertedLink;
+      activeLink = decryptClarificationLinkRow(insertedLink);
 
       await tx.insert(clarificationQuestions).values(
-        analysis.questions.map((q) => ({
-          id: newId(),
-          linkId,
-          briefItemId: q.linkedFieldKey
-            ? (fieldKeyToItemId.get(q.linkedFieldKey) ?? null)
-            : null,
-          priorityOrder: q.priorityOrder,
-          questionText: q.questionText,
-          whyItMatters: q.whyItMatters,
-        })),
+        analysis.questions.map((q) => {
+          const questionId = newId();
+          return {
+            id: questionId,
+            linkId,
+            briefItemId: q.linkedFieldKey
+              ? (fieldKeyToItemId.get(q.linkedFieldKey) ?? null)
+              : null,
+            priorityOrder: q.priorityOrder,
+            ...encryptClarificationQuestionFields(questionId, linkId, {
+              questionText: q.questionText,
+              whyItMatters: q.whyItMatters,
+            }),
+          };
+        }),
       );
     }
 
-    const confirmedCount = itemRows.filter((i) => i.status === 'confirmed').length;
-    const unresolvedCount = itemRows.length - confirmedCount;
-    const contradictionCount = itemRows.filter(
+    const confirmedCount = plainItemRows.filter(
+      (i) => i.status === 'confirmed',
+    ).length;
+    const unresolvedCount = plainItemRows.length - confirmedCount;
+    const contradictionCount = plainItemRows.filter(
       (i) => i.category === 'contradiction',
     ).length;
 
@@ -208,31 +245,42 @@ export async function createAnalyzedProject(
         : 'Everything in the brief looks clear—you can confirm tasks or ask me anything about the requirements.',
     ].join(' ');
 
+    const intakeMsgId = newId();
+    const aiMsgId = newId();
+    const encAiMsg = encryptProjectMessageFields(aiMsgId, projectId, {
+      content: assistantSummary,
+      metadataJson: {
+        providerUsed: analysis.providerUsed,
+        riskLevel: analysis.riskLevel,
+        priorityScore: analysis.priorityScore,
+        confirmedCount,
+        unresolvedCount,
+      },
+    });
+
     await tx.insert(projectMessages).values([
       {
-        id: newId(),
+        id: intakeMsgId,
         projectId,
         role: 'freelancer',
         messageKind: 'intake_note',
-        content: input.rawMessage.trim(),
+        ...encryptProjectMessageFields(intakeMsgId, projectId, {
+          content: cleanRawMessage,
+        }),
         createdAt: now,
       },
       {
-        id: newId(),
+        id: aiMsgId,
         projectId,
         role: 'assistant',
         messageKind: 'ai_analysis',
-        content: assistantSummary,
-        metadataJson: {
-          providerUsed: analysis.providerUsed,
-          riskLevel: analysis.riskLevel,
-          priorityScore: analysis.priorityScore,
-          confirmedCount,
-          unresolvedCount,
-        },
+        content: encAiMsg.content,
+        metadataJson: encAiMsg.metadataJson as Record<string, unknown>,
         createdAt: new Date(now.getTime() + 1000),
       },
     ]);
+
+    const project = decryptProjectRow(projectRow);
 
     await tx.insert(activityEvents).values({
       id: newId(),
