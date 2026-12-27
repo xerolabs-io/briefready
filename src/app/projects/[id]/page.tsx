@@ -23,6 +23,15 @@ import {
   annotateDocumentIntegrity,
   annotateVersionIntegrity,
 } from '@/lib/security/integrity-views';
+import {
+  decryptBriefItemRow,
+  decryptBriefVersionRow,
+  decryptClarificationLinkRow,
+  decryptClarificationQuestionRow,
+  decryptProjectDocumentRow,
+  decryptProjectMessageRow,
+  decryptProjectRow,
+} from '@/lib/security/project-crypto';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -48,7 +57,7 @@ async function ProjectDetailContent({
   }
 
   const db = getDb();
-  const [project] = await db
+  const [rawProject] = await db
     .select()
     .from(projects)
     .where(
@@ -56,17 +65,18 @@ async function ProjectDetailContent({
     )
     .limit(1);
 
-  if (!project) {
+  if (!rawProject) {
     notFound();
   }
+  const project = decryptProjectRow(rawProject);
 
   const [
-    items,
-    versions,
-    links,
+    rawItems,
+    rawVersions,
+    rawLinks,
     projectTasks,
-    messages,
-    documents,
+    rawMessages,
+    rawDocuments,
     allWorkspaceProjects,
   ] = await Promise.all([
     db
@@ -111,14 +121,21 @@ async function ProjectDetailContent({
       .where(eq(projects.workspaceId, ctx.workspace.id)),
   ]);
 
+  const items = rawItems.map((i) => decryptBriefItemRow(i));
+  const versions = rawVersions.map((v) => decryptBriefVersionRow(v));
+  const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
+  const messages = rawMessages.map((m) => decryptProjectMessageRow(m));
+  const documents = rawDocuments.map((d) => decryptProjectDocumentRow(d));
+
   const linkIds = links.map((l) => l.id);
-  const questions = linkIds.length
+  const rawQuestions = linkIds.length
     ? await db
         .select()
         .from(clarificationQuestions)
         .where(inArray(clarificationQuestions.linkId, linkIds))
         .orderBy(asc(clarificationQuestions.priorityOrder))
     : [];
+  const questions = rawQuestions.map((q) => decryptClarificationQuestionRow(q));
 
   const committedHoursElsewhere = allWorkspaceProjects
     .filter(

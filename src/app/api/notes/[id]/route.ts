@@ -5,6 +5,7 @@ import type { WorkspaceNoteRow } from '@/components/tasks/types';
 import { getDb } from '@/db';
 import { projects, workspaceNotes } from '@/db/schema';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
+import { decryptProjectFields } from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
 
 const uuidSchema = z.string().uuid();
@@ -102,11 +103,21 @@ export async function PATCH(
   let projectTitle: string | null = null;
   if (updated.projectId) {
     const [proj] = await db
-      .select({ title: projects.title })
+      .select({
+        id: projects.id,
+        workspaceId: projects.workspaceId,
+        title: projects.title,
+      })
       .from(projects)
       .where(eq(projects.id, updated.projectId))
       .limit(1);
-    projectTitle = proj?.title ?? null;
+    projectTitle = proj
+      ? (decryptProjectFields({
+          id: proj.id,
+          workspaceId: proj.workspaceId,
+          title: proj.title,
+        }).title ?? proj.title)
+      : null;
   }
 
   const note: WorkspaceNoteRow = {

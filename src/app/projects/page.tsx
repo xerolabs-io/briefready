@@ -12,6 +12,11 @@ import {
 import { getDb } from '@/db';
 import { briefItems, clarificationLinks, projects, tasks } from '@/db/schema';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import {
+  decryptBriefItemRow,
+  decryptClarificationLinkRow,
+  decryptProjectRow,
+} from '@/lib/security/project-crypto';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -27,15 +32,17 @@ async function ProjectsContent() {
 
   const db = getDb();
 
-  const workspaceProjects = await db
+  const rawProjects = await db
     .select()
     .from(projects)
     .where(eq(projects.workspaceId, ctx.workspace.id))
     .orderBy(desc(projects.updatedAt), desc(projects.priorityScore));
 
+  const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
+
   const projectIds = workspaceProjects.map((p) => p.id);
 
-  const [items, links, workspaceTasks] = projectIds.length
+  const [rawItems, rawLinks, workspaceTasks] = projectIds.length
     ? await Promise.all([
         db
           .select()
@@ -51,6 +58,9 @@ async function ProjectsContent() {
           .where(eq(tasks.workspaceId, ctx.workspace.id)),
       ])
     : [[], [], []];
+
+  const items = rawItems.map((i) => decryptBriefItemRow(i));
+  const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
 
   const cards: ProjectCardItem[] = workspaceProjects.map((project) => {
     const projectItems = items.filter((i) => i.projectId === project.id);
