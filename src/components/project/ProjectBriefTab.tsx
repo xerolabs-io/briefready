@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  ArrowUpRight,
   Calendar,
   Check,
   CheckCircle2,
@@ -19,6 +20,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { DashboardListDialog } from '@/components/dashboard/DashboardFeedSections';
 import type {
   RoomDocument,
   RoomItem,
@@ -141,6 +143,8 @@ function formatVersionSource(sourceType: string): string {
   }
 }
 
+const BRIEF_PREVIEW_LIMIT = 5;
+
 export function ProjectBriefTab({
   project,
   items,
@@ -156,6 +160,10 @@ export function ProjectBriefTab({
   onAskAiDoubt,
 }: ProjectBriefTabProps) {
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
+  const [itemFilter, setItemFilter] = useState<'all' | 'open' | 'confirmed'>(
+    'all',
+  );
+  const [fullBriefOpen, setFullBriefOpen] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState('');
   const [editStatus, setEditStatus] = useState<
@@ -176,10 +184,26 @@ export function ProjectBriefTab({
     (i) => i.category === 'contradiction' && i.status !== 'confirmed',
   ).length;
 
+  const filteredItems = useMemo(
+    () =>
+      items.filter((item) => {
+        if (itemFilter === 'open') return item.status !== 'confirmed';
+        if (itemFilter === 'confirmed') return item.status === 'confirmed';
+        return true;
+      }),
+    [items, itemFilter],
+  );
+
   const projectHoursMax =
     project.estimatedHoursMax ?? project.estimatedHoursMin ?? 0;
   const hypotheticalIfCommitted = committedHoursElsewhere + projectHoursMax;
   const wouldOvercommit = hypotheticalIfCommitted > weeklyCapacityHours;
+  const capacityPct = Math.min(
+    100,
+    Math.round(
+      (hypotheticalIfCommitted / Math.max(1, weeklyCapacityHours)) * 100,
+    ),
+  );
 
   function focusQuoteInSource(itemId: string) {
     setActiveItemId(itemId);
@@ -189,34 +213,282 @@ export function ProjectBriefTab({
     }
   }
 
+  const previewItems = useMemo(
+    () => filteredItems.slice(0, BRIEF_PREVIEW_LIMIT),
+    [filteredItems],
+  );
+  const hiddenCount = filteredItems.length - previewItems.length;
+
+  function renderBriefFilterTabs() {
+    return (
+      <div
+        role="group"
+        aria-label="Filter brief requirements"
+        className="inline-flex w-fit items-center gap-1 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-1"
+      >
+        {(
+          [
+            { id: 'all', label: `All (${items.length})` },
+            { id: 'open', label: `Open (${unresolvedCount})` },
+            { id: 'confirmed', label: `Confirmed (${confirmedCount})` },
+          ] as const
+        ).map((tab) => {
+          const isActive = itemFilter === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-pressed={isActive}
+              onClick={() => setItemFilter(tab.id)}
+              className={`min-h-8 cursor-pointer rounded-lg px-2.5 py-1 text-[12px] font-medium tabular-nums transition-colors ${
+                isActive
+                  ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                  : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+
+  function renderRequirementRow(item: RoomItem, insideModal: boolean) {
+    const isEditing = editingItemId === item.id;
+    const isSelected = activeItemId === item.id;
+    const isContradiction = item.category === 'contradiction';
+
+    return (
+      <li
+        key={item.id}
+        className={`py-4 first:pt-0 last:pb-0 transition-colors ${
+          isSelected
+            ? '-mx-3 rounded-xl bg-[var(--t-accent-soft)]/35 px-3'
+            : ''
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`home-font-mono inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[12px] font-medium ${
+                isContradiction
+                  ? 'bg-[var(--t-error-bg)] text-[var(--t-on-error-bg)]'
+                  : item.status === 'confirmed'
+                    ? 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]'
+                    : item.status === 'unclear'
+                      ? 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]'
+                      : 'border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-secondary)]'
+              }`}
+            >
+              {isContradiction ? (
+                <ShieldAlert
+                  className="h-3 w-3"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              ) : item.status === 'confirmed' ? (
+                <CheckCircle2
+                  className="h-3 w-3"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              ) : item.status === 'unclear' ? (
+                <Clock className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+              ) : (
+                <AlertTriangle
+                  className="h-3 w-3"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              )}
+              {isContradiction
+                ? 'Conflict'
+                : item.status === 'confirmed'
+                  ? 'Confirmed'
+                  : item.status === 'unclear'
+                    ? 'Needs clarity'
+                    : 'Missing'}
+            </span>
+
+            {item.isLockedByFreelancer && (
+              <span className="home-font-mono inline-flex items-center gap-1 rounded-md bg-[var(--t-accent-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--t-on-accent-soft)]">
+                <Lock className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+                Locked
+              </span>
+            )}
+          </div>
+
+          {!isEditing && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (insideModal) setFullBriefOpen(false);
+                  onAskAiDoubt(
+                    `Clarify what "${item.label}" (${item.value}) means in practice for this project—including technical scope, effort, and anything else I should ask ${project.clientName}.`,
+                  );
+                }}
+                className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-2.5 py-1 text-[12px] font-medium text-[var(--t-accent)] transition-colors hover:border-[var(--t-accent)]"
+              >
+                <HelpCircle
+                  className="h-3 w-3"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span>Ask AI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingItemId(item.id);
+                  setEditValue(item.value);
+                  setEditStatus(item.status);
+                }}
+                className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-2.5 py-1 text-[12px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-control-border)] hover:text-[var(--t-text-strong)]"
+              >
+                <Edit3
+                  className="h-3 w-3"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span>Edit</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <h3 className="mt-2.5 text-[15px] font-semibold text-[var(--t-text-strong)]">
+          {item.label}
+        </h3>
+
+        {isEditing ? (
+          <div className="mt-3 space-y-2.5">
+            <input
+              type="text"
+              aria-label={`Edit value for ${item.label}`}
+              value={editValue}
+              onChange={(e) => setEditValue(e.target.value)}
+              className="min-h-10 w-full rounded-xl border border-[var(--t-control-border)] bg-[var(--t-surface-low)] px-3.5 py-2 text-[14px] text-[var(--t-text-strong)] focus:border-[var(--t-accent)] focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <select
+                aria-label={`Status for ${item.label}`}
+                value={editStatus}
+                onChange={(e) =>
+                  setEditStatus(
+                    e.target.value as 'confirmed' | 'unclear' | 'missing',
+                  )
+                }
+                className="min-h-9 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)]"
+              >
+                <option value="confirmed">Confirmed</option>
+                <option value="unclear">Needs clarity</option>
+                <option value="missing">Missing</option>
+              </select>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingItemId(null)}
+                  className="min-h-9 cursor-pointer rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-secondary)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction === `item-${item.id}`}
+                  onClick={async () => {
+                    await onSaveItemEdit(item.id, editValue, editStatus);
+                    setEditingItemId(null);
+                  }}
+                  className="min-h-9 cursor-pointer rounded-xl bg-[var(--t-primary)] px-4 py-1.5 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
+                >
+                  Save &amp; Lock
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-1 text-[14px] leading-[1.55] text-[var(--t-text-secondary)]">
+            {item.value}
+          </p>
+        )}
+
+        {item.verbatimQuote && (
+          <button
+            type="button"
+            onClick={() => {
+              if (insideModal) {
+                setFullBriefOpen(false);
+                window.setTimeout(() => focusQuoteInSource(item.id), 40);
+                return;
+              }
+              focusQuoteInSource(item.id);
+            }}
+            className="mt-2.5 inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1.5 text-left text-[12px] text-[var(--t-text-muted)] transition-colors hover:border-[var(--t-accent)] hover:text-[var(--t-text-strong)]"
+          >
+            <Quote
+              className="h-3 w-3 shrink-0 text-[var(--t-accent)]"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <span className="truncate">&ldquo;{item.verbatimQuote}&rdquo;</span>
+          </button>
+        )}
+      </li>
+    );
+  }
+
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* 4-Card Key Snapshot Row */}
+    <div className="space-y-5">
+      {/* 4-Card Key Snapshot Strip */}
       <section
         aria-label="Project overview snapshot"
-        className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4"
       >
-        <div className="bento-card rounded-[24px] p-5">
-          <div className="flex items-center gap-2 text-[12.5px] font-medium text-muted">
-            <Calendar className="h-4 w-4 text-indigo-500" aria-hidden="true" />
-            <span>Timeline</span>
-          </div>
-          <p className="mt-2 text-[15px] font-semibold">{project.deadlineText}</p>
-        </div>
-
-        <div className="bento-card rounded-[24px] p-5">
-          <div className="flex items-center gap-2 text-[12.5px] font-medium text-muted">
-            <Wallet className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-            <span>Budget</span>
-          </div>
-          <p className="mt-2 text-[15px] font-semibold">{project.budgetText}</p>
-        </div>
-
-        <div className="bento-card rounded-[24px] p-5">
+        <div className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-5 shadow-[var(--t-shadow-card)]">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-[12.5px] font-medium text-muted">
-              <Clock className="h-4 w-4 text-sky-500" aria-hidden="true" />
-              <span>Estimated Effort</span>
+            <span className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+              Timeline
+            </span>
+            <Calendar
+              className="h-4 w-4 text-[var(--t-accent)]"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </div>
+          <p className="home-font-display text-[19px] font-semibold leading-[1.3] text-[var(--t-text-strong)]">
+            {project.deadlineText}
+          </p>
+        </div>
+
+        <div className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-5 shadow-[var(--t-shadow-card)]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+              Budget
+            </span>
+            <Wallet
+              className="h-4 w-4 text-[var(--t-success)]"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          </div>
+          <p className="home-font-display text-[19px] font-semibold leading-[1.3] text-[var(--t-text-strong)]">
+            {project.budgetText}
+          </p>
+        </div>
+
+        <div className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-5 shadow-[var(--t-shadow-card)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock
+                className="h-4 w-4 text-[var(--t-accent)]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+                Estimated effort
+              </span>
             </div>
             {!editingEffort && (
               <button
@@ -230,9 +502,9 @@ export function ProjectBriefTab({
                   setEditingEffort(true);
                 }}
                 aria-label="Edit estimated effort"
-                className="inline-flex items-center gap-1 text-[12px] font-medium text-indigo-600 transition hover:underline dark:text-indigo-400 cursor-pointer"
+                className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-medium text-[var(--t-accent)] hover:underline"
               >
-                <Edit3 className="h-3 w-3" aria-hidden="true" />
+                <Edit3 className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
                 <span>Edit</span>
               </button>
             )}
@@ -251,7 +523,7 @@ export function ProjectBriefTab({
                 await onSaveEstimatedEffort(parsedMin, parsedMax);
                 setEditingEffort(false);
               }}
-              className="mt-2.5 space-y-2.5"
+              className="space-y-2.5"
             >
               <div className="flex items-center gap-1.5">
                 <input
@@ -262,9 +534,9 @@ export function ProjectBriefTab({
                   aria-label="Minimum estimated hours"
                   value={effortMinDraft}
                   onChange={(e) => setEffortMinDraft(e.target.value)}
-                  className="w-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[13.5px] font-semibold"
+                  className="min-h-8 w-16 rounded-lg border border-[var(--t-control-border)] bg-[var(--t-surface-low)] px-2.5 py-1 text-[13px] font-semibold text-[var(--t-text-strong)] tabular-nums focus:border-[var(--t-accent)] focus:outline-none"
                 />
-                <span className="text-[13px] text-muted">&ndash;</span>
+                <span className="text-[13px] text-[var(--t-text-muted)]">&ndash;</span>
                 <input
                   type="number"
                   min={1}
@@ -273,9 +545,9 @@ export function ProjectBriefTab({
                   aria-label="Maximum estimated hours"
                   value={effortMaxDraft}
                   onChange={(e) => setEffortMaxDraft(e.target.value)}
-                  className="w-16 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[13.5px] font-semibold"
+                  className="min-h-8 w-16 rounded-lg border border-[var(--t-control-border)] bg-[var(--t-surface-low)] px-2.5 py-1 text-[13px] font-semibold text-[var(--t-text-strong)] tabular-nums focus:border-[var(--t-accent)] focus:outline-none"
                 />
-                <span className="text-[12.5px] font-medium text-muted">
+                <span className="home-font-mono text-[12px] text-[var(--t-text-muted)]">
                   hrs
                 </span>
               </div>
@@ -284,18 +556,19 @@ export function ProjectBriefTab({
                   type="button"
                   disabled={busyAction === 'effort'}
                   onClick={() => setEditingEffort(false)}
-                  className="rounded-full border border-[var(--border-subtle)] px-3 py-1 text-[11.5px] cursor-pointer"
+                  className="cursor-pointer rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[12px] font-medium text-[var(--t-text-secondary)]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={busyAction === 'effort'}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#18181b] px-3.5 py-1 text-[11.5px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[var(--t-primary)] px-3 py-1 text-[12px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:opacity-60"
                 >
                   {busyAction === 'effort' && (
                     <Loader2
                       className="h-3 w-3 animate-spin"
+                      strokeWidth={1.5}
                       aria-hidden="true"
                     />
                   )}
@@ -304,74 +577,93 @@ export function ProjectBriefTab({
               </div>
             </form>
           ) : (
-            <>
-              <p className="mt-2 text-[15px] font-semibold">
+            <div className="flex flex-col gap-1">
+              <p className="home-font-display text-[19px] font-semibold leading-[1.3] text-[var(--t-text-strong)] tabular-nums">
                 {project.estimatedHoursMin !== null &&
                 project.estimatedHoursMin === project.estimatedHoursMax
                   ? `${project.estimatedHoursMin} hrs`
                   : `${project.estimatedHoursMin ?? '?'}–${project.estimatedHoursMax ?? '?'} hrs`}
               </p>
-              <p className="mt-0.5 text-[12px] text-muted">
+              <p className="home-font-mono text-[12px] text-[var(--t-text-muted)]">
                 Verify before locking quote
               </p>
-            </>
+            </div>
           )}
         </div>
 
-        <div className="bento-card rounded-[24px] p-5">
-          <p className="text-[12.5px] font-medium text-muted">Schedule Fit</p>
-          <p className="mt-2 text-[15px] font-semibold">
-            {unresolvedCount} open detail{unresolvedCount === 1 ? '' : 's'}
-            {contradictionsCount > 0
-              ? ` · ${contradictionsCount} conflict`
-              : ''}
-          </p>
-          <p
-            className={`mt-0.5 text-[12px] font-medium ${
-              wouldOvercommit
-                ? 'text-rose-500'
-                : 'text-emerald-600 dark:text-emerald-400'
-            }`}
-          >
-            {wouldOvercommit
-              ? `Exceeds weekly cap (${hypotheticalIfCommitted}/${weeklyCapacityHours}h)`
-              : `Fits your week (${hypotheticalIfCommitted}/${weeklyCapacityHours}h)`}
-          </p>
+        <div
+          className={`flex h-full flex-col justify-between gap-3 rounded-2xl border bg-[var(--t-surface-card)] p-5 shadow-[var(--t-shadow-card)] ${
+            wouldOvercommit
+              ? 'border-[var(--t-error)]'
+              : 'border-[var(--t-hairline)]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+              Schedule fit
+            </span>
+            <span
+              className={`home-font-mono text-[12px] font-medium tabular-nums ${
+                wouldOvercommit
+                  ? 'text-[var(--t-error)]'
+                  : 'text-[var(--t-success)]'
+              }`}
+            >
+              {hypotheticalIfCommitted}/{weeklyCapacityHours}h
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <p className="home-font-display text-[19px] font-semibold leading-[1.3] text-[var(--t-text-strong)] tabular-nums">
+              {unresolvedCount} open detail{unresolvedCount === 1 ? '' : 's'}
+              {contradictionsCount > 0
+                ? ` · ${contradictionsCount} conflict`
+                : ''}
+            </p>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--t-surface-high)]">
+              <div
+                className={`h-full rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  wouldOvercommit
+                    ? 'bg-[var(--t-error)]'
+                    : 'bg-[var(--t-success)]'
+                }`}
+                style={{ width: `${capacityPct}%` }}
+              />
+            </div>
+          </div>
         </div>
       </section>
 
       {/* Main Side-by-Side Evidence & Brief Split */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 sm:gap-5">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Original Client Message + Doubt Clarifier */}
         <section
           aria-labelledby="raw-message-heading"
-          className="bento-card flex flex-col rounded-[28px] p-6 lg:sticky lg:top-24 lg:col-span-5 lg:self-start"
+          className="flex flex-col gap-4 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] lg:sticky lg:top-24 lg:col-span-5 lg:self-start"
         >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2
-                id="raw-message-heading"
-                className="text-[19px] font-semibold tracking-tight"
-              >
-                Original Client Message
-              </h2>
-              <p className="mt-0.5 text-[13px] text-muted">
-                Every brief point traces back to what {project.clientName} wrote.
-              </p>
-            </div>
+          <div>
+            <h2
+              id="raw-message-heading"
+              className="home-font-display text-[19px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
+            >
+              Original Client Message
+            </h2>
+            <p className="mt-1 text-[13px] text-[var(--t-text-secondary)]">
+              Every brief point traces back to what {project.clientName} wrote.
+            </p>
           </div>
 
-          <div className="bg-subtle subtle-scrollbar mt-4 max-h-[460px] overflow-y-auto rounded-2xl border border-[var(--border-subtle)] p-4 text-[14.5px] leading-7 whitespace-pre-wrap">
+          <div className="subtle-scrollbar max-h-[460px] overflow-y-auto rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 text-[14px] leading-[1.7] text-[var(--t-text)] whitespace-pre-wrap">
             {segments.map((seg, idx) => {
               if (!seg.itemId) {
                 return <span key={idx}>{seg.text}</span>;
               }
               const isSelected = seg.itemId === activeItemId;
               const tone = seg.isContradiction
-                ? 'bg-rose-500/20 text-rose-900 dark:text-rose-200 border-b-2 border-rose-500'
+                ? 'bg-[var(--t-error-bg)] text-[var(--t-on-error-bg)] border-b-2 border-[var(--t-error)]'
                 : seg.status === 'confirmed'
-                  ? 'bg-emerald-500/20 text-emerald-950 dark:text-emerald-200 border-b-2 border-emerald-500'
-                  : 'bg-amber-500/25 text-amber-950 dark:text-amber-200 border-b-2 border-amber-500';
+                  ? 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)] border-b-2 border-[var(--t-success)]'
+                  : 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)] border-b-2 border-[var(--t-warning)]';
 
               return (
                 <mark
@@ -379,7 +671,7 @@ export function ProjectBriefTab({
                   id={`quote-span-${seg.itemId}`}
                   onClick={() => setActiveItemId(seg.itemId)}
                   className={`cursor-pointer rounded px-1 py-0.5 transition-all ${tone} ${
-                    isSelected ? 'ring-2 ring-indigo-500 ring-offset-1' : ''
+                    isSelected ? 'ring-2 ring-[var(--t-accent)] ring-offset-1' : ''
                   }`}
                 >
                   {seg.text}
@@ -388,23 +680,23 @@ export function ProjectBriefTab({
             })}
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-3 text-[12px] text-muted">
+          <div className="flex flex-wrap items-center gap-4 text-[12px] text-[var(--t-text-muted)]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              <span className="h-2 w-2 rounded-full bg-[var(--t-success)]" />
               Confirmed
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+              <span className="h-2 w-2 rounded-full bg-[var(--t-warning)]" />
               Needs clarity
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+              <span className="h-2 w-2 rounded-full bg-[var(--t-error)]" />
               Conflict
             </span>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
-            <span className="text-[12.5px] text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--t-hairline)] pt-4">
+            <span className="text-[13px] text-[var(--t-text-muted)]">
               Unsure what something means?
             </span>
             <button
@@ -414,321 +706,220 @@ export function ProjectBriefTab({
                   `Can you break down the technical requirements in ${project.clientName}'s original message in plain terms, and highlight anything subtle I might overlook?`,
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-1.5 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
             >
-              <HelpCircle className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
+              <HelpCircle
+                className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
               <span>Ask AI to explain</span>
             </button>
           </div>
         </section>
 
         {/* Structured Brief Breakdown */}
-        <div className="space-y-4 lg:col-span-7">
+        <div className="space-y-5 lg:col-span-7">
           <section
             aria-labelledby="brief-items-heading"
-            className="bento-card rounded-[28px] p-6 sm:p-7"
+            className="flex flex-col gap-5 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)]"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
                 <h2
                   id="brief-items-heading"
-                  className="text-[20px] font-semibold tracking-tight"
+                  className="home-font-display text-[20px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
                 >
                   Brief Overview
                 </h2>
-                <p className="mt-0.5 text-[13.5px] text-muted">
+                <p className="home-font-mono mt-0.5 text-[12px] text-[var(--t-text-muted)] tabular-nums">
                   {confirmedCount} confirmed &middot; {unresolvedCount} needing
                   clarification
                 </p>
               </div>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                {renderBriefFilterTabs()}
+                {items.length > BRIEF_PREVIEW_LIMIT && (
+                  <button
+                    type="button"
+                    onClick={() => setFullBriefOpen(true)}
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[12px] font-medium text-[var(--t-accent)] tabular-nums transition-colors hover:border-[var(--t-accent)]"
+                  >
+                    <span>View full ({items.length})</span>
+                    <ArrowUpRight
+                      className="h-3.5 w-3.5"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
+                  </button>
+                )}
+              </div>
             </div>
 
             {project.summary && (
-              <p className="bg-subtle mt-4 rounded-2xl border border-[var(--border-subtle)] p-4 text-[14px] leading-relaxed text-[var(--text-main)]">
+              <p className="rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 text-[14px] leading-[1.6] text-[var(--t-text)]">
                 {project.summary}
               </p>
             )}
 
-            <ul className="mt-5 space-y-3">
-              {items.map((item) => {
-                const isEditing = editingItemId === item.id;
-                const isSelected = activeItemId === item.id;
-                const isContradiction = item.category === 'contradiction';
+            {filteredItems.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-6 text-center">
+                <p className="text-[14px] font-medium text-[var(--t-text-strong)]">
+                  No requirements in this filter
+                </p>
+                <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
+                  Switch filters above to view the rest of the brief.
+                </p>
+              </div>
+            ) : (
+              <>
+                <ul className="divide-y divide-[var(--t-hairline)]">
+                  {previewItems.map((item) => renderRequirementRow(item, false))}
+                </ul>
 
-                return (
-                  <li
-                    key={item.id}
-                    className={`bg-subtle/60 rounded-[20px] border p-4 sm:p-5 transition-all ${
-                      isSelected
-                        ? 'border-indigo-500 ring-1 ring-indigo-500/30'
-                        : 'border-[var(--border-subtle)]'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${
-                            isContradiction
-                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
-                              : item.status === 'confirmed'
-                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                : item.status === 'unclear'
-                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                  : 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300'
-                          }`}
-                        >
-                          {isContradiction ? (
-                            <ShieldAlert
-                              className="h-3 w-3"
-                              aria-hidden="true"
-                            />
-                          ) : item.status === 'confirmed' ? (
-                            <CheckCircle2
-                              className="h-3 w-3"
-                              aria-hidden="true"
-                            />
-                          ) : item.status === 'unclear' ? (
-                            <Clock className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <AlertTriangle
-                              className="h-3 w-3"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {isContradiction
-                            ? 'Conflict'
-                            : item.status === 'confirmed'
-                              ? 'Confirmed'
-                              : item.status === 'unclear'
-                                ? 'Needs clarity'
-                                : 'Missing'}
-                        </span>
-
-                        {item.isLockedByFreelancer && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11.5px] font-medium text-indigo-600 dark:text-indigo-300">
-                            <Lock className="h-3 w-3" aria-hidden="true" />
-                            Locked
-                          </span>
-                        )}
-                      </div>
-
-                      {!isEditing && (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onAskAiDoubt(
-                                `Clarify what "${item.label}" (${item.value}) means in practice for this project—including technical scope, effort, and anything else I should ask ${project.clientName}.`,
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 text-[12px] font-medium text-indigo-500 transition hover:border-indigo-500/40 cursor-pointer"
-                          >
-                            <HelpCircle className="h-3 w-3" aria-hidden="true" />
-                            <span>Ask AI</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingItemId(item.id);
-                              setEditValue(item.value);
-                              setEditStatus(item.status);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 text-[12px] font-medium text-muted transition hover:text-[var(--text-main)] cursor-pointer"
-                          >
-                            <Edit3 className="h-3 w-3" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <h3 className="mt-2.5 text-[15.5px] font-semibold">
-                      {item.label}
-                    </h3>
-
-                    {isEditing ? (
-                      <div className="mt-3 space-y-2.5">
-                        <input
-                          type="text"
-                          aria-label={`Edit value for ${item.label}`}
-                          value={editValue}
-                          onChange={(e) => setEditValue(e.target.value)}
-                          className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2 text-[14px] focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                        />
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <select
-                            aria-label={`Status for ${item.label}`}
-                            value={editStatus}
-                            onChange={(e) =>
-                              setEditStatus(
-                                e.target.value as
-                                  | 'confirmed'
-                                  | 'unclear'
-                                  | 'missing',
-                              )
-                            }
-                            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-[13px] font-medium"
-                          >
-                            <option value="confirmed">Confirmed</option>
-                            <option value="unclear">Needs clarity</option>
-                            <option value="missing">Missing</option>
-                          </select>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingItemId(null)}
-                              className="rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[12.5px] font-medium text-muted cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyAction === `item-${item.id}`}
-                              onClick={async () => {
-                                await onSaveItemEdit(
-                                  item.id,
-                                  editValue,
-                                  editStatus,
-                                );
-                                setEditingItemId(null);
-                              }}
-                              className="rounded-full bg-[#18181b] px-4 py-1.5 text-[12.5px] font-semibold text-white dark:bg-white dark:text-black cursor-pointer"
-                            >
-                              Save &amp; Lock
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="mt-1 text-[14px] leading-relaxed text-muted">
-                        {item.value}
-                      </p>
-                    )}
-
-                    {item.verbatimQuote && (
-                      <button
-                        type="button"
-                        onClick={() => focusQuoteInSource(item.id)}
-                        className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-left text-[12px] text-muted transition hover:border-indigo-500/40 hover:text-[var(--text-main)] cursor-pointer"
-                      >
-                        <Quote
-                          className="h-3 w-3 shrink-0 text-indigo-500"
-                          aria-hidden="true"
-                        />
-                        <span className="truncate">
-                          &ldquo;{item.verbatimQuote}&rdquo;
-                        </span>
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+                {hiddenCount > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--t-hairline)] pt-3.5">
+                    <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                      Showing {previewItems.length} of {filteredItems.length}{' '}
+                      requirements
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFullBriefOpen(true)}
+                      className="inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium text-[var(--t-accent)] hover:underline"
+                    >
+                      <span>View all {filteredItems.length} details</span>
+                      <ArrowUpRight
+                        className="h-3.5 w-3.5"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </section>
 
           {/* Bottom Tasks & Revision Log */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <section className="bento-card rounded-[24px] p-5 sm:p-6">
-              <h2 className="text-[16px] font-semibold tracking-tight">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <section className="flex flex-col gap-4 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)]">
+              <h2 className="home-font-display text-[17px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)] tabular-nums">
                 Project Tasks ({tasks.length})
               </h2>
-              <ul className="mt-3.5 space-y-2.5">
-                {tasks.map((task) => {
-                  const isBlocked =
-                    task.status === 'blocked_waiting_on_client';
-                  const isDone = task.status === 'done';
+              {tasks.length === 0 ? (
+                <p className="text-[13px] text-[var(--t-text-muted)]">
+                  No tasks created for this project yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[var(--t-hairline)]">
+                  {tasks.map((task) => {
+                    const isBlocked =
+                      task.status === 'blocked_waiting_on_client';
+                    const isDone = task.status === 'done';
 
-                  return (
-                    <li
-                      key={task.id}
-                      className="bg-subtle/70 flex items-start justify-between gap-2.5 rounded-2xl border border-[var(--border-subtle)] p-3.5"
-                    >
-                      <div className="flex min-w-0 items-start gap-2.5">
-                        <button
-                          type="button"
-                          disabled={
-                            isBlocked || busyAction === `task-${task.id}`
-                          }
-                          onClick={() => void onToggleTask(task)}
-                          aria-label={task.title}
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                            isBlocked
-                              ? 'border-amber-500/40 bg-amber-500/12 text-amber-600 cursor-not-allowed'
-                              : isDone
-                                ? 'border-emerald-500 bg-emerald-500 text-white cursor-pointer'
-                                : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-indigo-500 cursor-pointer'
-                          }`}
-                        >
-                          {busyAction === `task-${task.id}` ? (
-                            <Loader2
-                              className="h-3 w-3 animate-spin"
-                              aria-hidden="true"
-                            />
-                          ) : isDone ? (
-                            <Check className="h-3 w-3" aria-hidden="true" />
-                          ) : isBlocked ? (
-                            <Clock className="h-3 w-3" aria-hidden="true" />
-                          ) : null}
-                        </button>
-                        <p
-                          className={`text-[13px] font-medium leading-snug ${
-                            isDone ? 'text-muted line-through' : ''
-                          }`}
-                        >
-                          {task.title}
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-[12px] text-muted">
-                        {task.estimatedHours}h
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+                    return (
+                      <li
+                        key={task.id}
+                        className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                      >
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <button
+                            type="button"
+                            disabled={
+                              isBlocked || busyAction === `task-${task.id}`
+                            }
+                            onClick={() => void onToggleTask(task)}
+                            aria-label={task.title}
+                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                              isBlocked
+                                ? 'cursor-not-allowed border-[var(--t-warning)]/40 bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]'
+                                : isDone
+                                  ? 'cursor-pointer border-[var(--t-accent)] bg-[var(--t-accent)] text-[var(--t-on-accent)]'
+                                  : 'cursor-pointer border-[var(--t-control-border)] bg-[var(--t-surface-card)] hover:border-[var(--t-accent)]'
+                            }`}
+                          >
+                            {busyAction === `task-${task.id}` ? (
+                              <Loader2
+                                className="h-3 w-3 animate-spin"
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                              />
+                            ) : isDone ? (
+                              <Check
+                                className="h-3 w-3"
+                                strokeWidth={2}
+                                aria-hidden="true"
+                              />
+                            ) : isBlocked ? (
+                              <Clock
+                                className="h-3 w-3"
+                                strokeWidth={1.5}
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                          </button>
+                          <p
+                            className={`text-[13px] font-medium leading-[1.45] ${
+                              isDone
+                                ? 'text-[var(--t-text-muted)] line-through'
+                                : 'text-[var(--t-text-strong)]'
+                            }`}
+                          >
+                            {task.title}
+                          </p>
+                        </div>
+                        <span className="home-font-mono shrink-0 text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                          {task.estimatedHours}h
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </section>
 
-            <section className="bento-card rounded-[24px] p-5 sm:p-6">
-              <h2 className="inline-flex items-center gap-2 text-[16px] font-semibold tracking-tight">
+            <section className="flex flex-col gap-4 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)]">
+              <h2 className="home-font-display inline-flex items-center gap-2 text-[17px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)]">
                 <History
-                  className="h-4 w-4 text-indigo-500"
+                  className="h-4 w-4 text-[var(--t-accent)]"
+                  strokeWidth={1.5}
                   aria-hidden="true"
                 />
                 <span>Brief Updates</span>
               </h2>
-              <ul className="mt-3.5 space-y-2.5">
+              <ul className="divide-y divide-[var(--t-hairline)]">
                 {versions.map((ver) => (
-                  <li
-                    key={ver.id}
-                    className="bg-subtle/70 rounded-2xl border border-[var(--border-subtle)] p-3.5 text-[13px]"
-                  >
+                  <li key={ver.id} className="py-3 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium">
+                      <span className="text-[13px] font-medium text-[var(--t-text-strong)]">
                         {formatVersionSource(ver.sourceType)}
                       </span>
                       <div className="flex items-center gap-2">
                         {ver.integrityStatus === 'tampered' && (
-                          <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                            Integrity Mismatch
+                          <span className="home-font-mono rounded-md bg-[var(--t-error-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-error-bg)]">
+                            Needs re-check
                           </span>
                         )}
                         {ver.integrityStatus === 'verified' && (
-                          <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                          <span className="home-font-mono rounded-md bg-[var(--t-success-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-success-bg)]">
                             Verified
                           </span>
                         )}
                         {ver.integrityStatus === 'unsealed' && (
-                          <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                            Unsealed
+                          <span className="home-font-mono rounded-md bg-[var(--t-warning-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-warning-bg)]">
+                            Draft
                           </span>
                         )}
-                        <span className="text-[12px] text-muted">
-                          Revision {ver.versionNumber}
+                        <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                          Rev {ver.versionNumber}
                         </span>
                       </div>
                     </div>
                     {ver.diffJson &&
                       ver.diffJson.flippedToConfirmed.length > 0 && (
-                        <p className="mt-1.5 text-[12px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <p className="mt-1.5 text-[12px] font-medium text-[var(--t-success)]">
                           Confirmed:{' '}
                           {ver.diffJson.flippedToConfirmed
                             .map((f) => f.label)
@@ -742,17 +933,18 @@ export function ProjectBriefTab({
           </div>
 
           {/* Saved Agreements & PDF Documents */}
-          <section className="bento-card rounded-[24px] p-5 sm:p-6">
+          <section className="flex flex-col gap-4 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)]">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="inline-flex items-center gap-2 text-[16px] font-semibold tracking-tight">
+                <h2 className="home-font-display inline-flex items-center gap-2 text-[17px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)] tabular-nums">
                   <FileText
-                    className="h-4 w-4 text-indigo-500"
+                    className="h-4 w-4 text-[var(--t-accent)]"
+                    strokeWidth={1.5}
                     aria-hidden="true"
                   />
                   <span>Agreements &amp; Documents ({documents.length})</span>
                 </h2>
-                <p className="mt-0.5 text-[12.5px] text-muted">
+                <p className="mt-1 text-[13px] text-[var(--t-text-secondary)]">
                   Scope agreements and kickoff proposals created with the AI
                   assistant.
                 </p>
@@ -765,10 +957,11 @@ export function ProjectBriefTab({
                     'Draft a Client Agreement PDF before we start based on our current scope, timeline, and budget.',
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-1.5 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
               >
                 <Sparkles
-                  className="h-3.5 w-3.5 text-indigo-500"
+                  className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                  strokeWidth={1.5}
                   aria-hidden="true"
                 />
                 <span>Draft Agreement PDF</span>
@@ -776,12 +969,12 @@ export function ProjectBriefTab({
             </div>
 
             {documents.length === 0 ? (
-              <p className="mt-4 text-[13px] text-muted">
+              <p className="text-[13px] text-[var(--t-text-muted)]">
                 No documents generated yet. Ask the AI assistant to prepare a
                 Scope Agreement or Client Proposal anytime.
               </p>
             ) : (
-              <ul className="mt-4 space-y-2.5">
+              <ul className="divide-y divide-[var(--t-hairline)]">
                 {documents.map((doc) => {
                   const isTampered = doc.integrityStatus === 'tampered';
                   const isUnsealed = doc.integrityStatus === 'unsealed';
@@ -791,30 +984,30 @@ export function ProjectBriefTab({
                   return (
                     <li
                       key={doc.id}
-                      className="bg-subtle/70 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-subtle)] p-4"
+                      className="flex flex-wrap items-center justify-between gap-3 py-3.5 first:pt-0 last:pb-0"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="truncate text-[14px] font-semibold">
+                          <p className="truncate text-[14px] font-semibold text-[var(--t-text-strong)]">
                             {doc.title}
                           </p>
                           {isTampered && (
-                            <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                              Integrity Check Failed &mdash; Export Blocked
+                            <span className="home-font-mono rounded-md bg-[var(--t-error-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-error-bg)]">
+                              Needs review &mdash; Export disabled
                             </span>
                           )}
                           {doc.integrityStatus === 'verified' && (
-                            <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                              Verified Seal
+                            <span className="home-font-mono rounded-md bg-[var(--t-success-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-success-bg)]">
+                              Ready to export
                             </span>
                           )}
                           {isUnsealed && (
-                            <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                              Unsealed Record &mdash; Export Blocked
+                            <span className="home-font-mono rounded-md bg-[var(--t-warning-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-warning-bg)]">
+                              Regenerate to export
                             </span>
                           )}
                         </div>
-                        <p className="mt-0.5 truncate text-[12px] text-muted">
+                        <p className="mt-0.5 truncate text-[12px] text-[var(--t-text-muted)]">
                           {doc.docType === 'agreement'
                             ? 'Scope Agreement'
                             : doc.docType === 'proposal'
@@ -838,9 +1031,13 @@ export function ProjectBriefTab({
                             disclaimer: doc.disclaimer,
                           });
                         }}
-                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#18181b] px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                        className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--t-primary)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                       >
-                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Download
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
                         <span>
                           {isExportBlocked ? 'Export Blocked' : 'Download PDF'}
                         </span>
@@ -853,6 +1050,37 @@ export function ProjectBriefTab({
           </section>
         </div>
       </div>
+      <DashboardListDialog
+        open={fullBriefOpen}
+        onClose={() => setFullBriefOpen(false)}
+        title="Full Brief Overview"
+        subtitle={`${project.title} · ${confirmedCount} confirmed, ${unresolvedCount} needing clarification`}
+        size="lg"
+        headerControls={renderBriefFilterTabs()}
+      >
+        <div className="space-y-5">
+          {project.summary && (
+            <p className="rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 text-[14px] leading-[1.6] text-[var(--t-text)]">
+              {project.summary}
+            </p>
+          )}
+
+          {filteredItems.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-8 text-center">
+              <p className="text-[14px] font-medium text-[var(--t-text-strong)]">
+                No requirements in this filter
+              </p>
+              <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
+                Switch filters above to view the rest of the brief.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[var(--t-hairline)]">
+              {filteredItems.map((item) => renderRequirementRow(item, true))}
+            </ul>
+          )}
+        </div>
+      </DashboardListDialog>
     </div>
   );
 }

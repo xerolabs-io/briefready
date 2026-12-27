@@ -315,6 +315,7 @@ interface DashboardListDialogProps {
   onClose: () => void;
   title: string;
   subtitle: string;
+  size?: 'md' | 'lg';
   headerControls?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
@@ -325,6 +326,7 @@ export function DashboardListDialog({
   onClose,
   title,
   subtitle,
+  size = 'md',
   headerControls,
   footer,
   children,
@@ -367,7 +369,11 @@ export function DashboardListDialog({
           onClose();
         }
       }}
-      className="m-auto max-h-[min(86vh,48rem)] w-[min(46rem,calc(100vw-1.5rem))] max-w-none overflow-hidden rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-0 text-[var(--t-text)] shadow-2xl backdrop:bg-[#091426]/55 backdrop:backdrop-blur-xs dark:backdrop:bg-black/70"
+      className={`m-auto max-h-[min(86vh,48rem)] max-w-none overflow-hidden rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-0 text-[var(--t-text)] shadow-2xl backdrop:bg-[#091426]/55 backdrop:backdrop-blur-xs dark:backdrop:bg-black/70 ${
+        size === 'lg'
+          ? 'w-[min(56rem,calc(100vw-1.5rem))]'
+          : 'w-[min(46rem,calc(100vw-1.5rem))]'
+      }`}
     >
       <div className="flex max-h-[min(86vh,48rem)] flex-col">
         <div className="flex flex-col gap-3 border-b border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-6 py-5">

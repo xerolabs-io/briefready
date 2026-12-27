@@ -186,9 +186,9 @@ async function ProjectDetailContent({
   return (
     <>
       {ctx.mode === 'demo' && (
-        <div className="bento-card flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-5 py-3.5">
-          <p className="text-[13px] text-muted">
-            <strong className="font-semibold text-[var(--text-main)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-3">
+          <p className="text-[13px] text-[var(--t-text-secondary)]">
+            <strong className="font-semibold text-[var(--t-text-strong)]">
               Demo Mode:
             </strong>{' '}
             Previewing with sample client projects and live assistant tools.
@@ -291,14 +291,14 @@ export default function ProjectDetailPage({
   const clerkEnabled = hasClerkPublicConfig();
 
   return (
-    <div className="min-h-screen p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto max-w-[1440px] space-y-3 sm:space-y-4">
+    <div className="project-room-page-shell min-h-screen p-3 sm:p-4 lg:p-5">
+      <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-5">
         <SiteHeader clerkEnabled={clerkEnabled} activeRoute="projects" />
-        <main className="space-y-3 sm:space-y-4">
+        <main className="space-y-4 sm:space-y-5">
           <Suspense
             fallback={
-              <div className="bento-card flex min-h-64 items-center justify-center rounded-[28px] p-8">
-                <p className="text-[14px] font-medium text-muted">
+              <div className="flex min-h-64 items-center justify-center rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-8">
+                <p className="text-[14px] font-medium text-[var(--t-text-muted)]">
                   Loading project&hellip;
                 </p>
               </div>

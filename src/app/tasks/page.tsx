@@ -138,9 +138,9 @@ async function TasksContent() {
   return (
     <>
       {ctx.mode === 'demo' && (
-        <div className="bento-card mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-5 py-3.5">
-          <p className="text-[13px] text-muted">
-            <strong className="font-semibold text-[var(--text-main)]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-3">
+          <p className="text-[13px] text-[var(--t-text-secondary)]">
+            <strong className="font-semibold text-[var(--t-text-strong)]">
               Demo Mode:
             </strong>{' '}
             Previewing with sample tasks, notes, and client projects.
@@ -164,15 +164,15 @@ export default function TasksPage() {
   const clerkEnabled = hasClerkPublicConfig();
 
   return (
-    <div className="min-h-screen p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col justify-between gap-4">
+    <div className="tasks-page-shell min-h-screen p-3 sm:p-4 lg:p-5">
+      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col justify-between gap-4 sm:gap-5">
         <SiteHeader clerkEnabled={clerkEnabled} activeRoute="tasks" />
 
         <main className="flex-1">
           <Suspense
             fallback={
-              <div className="bento-card flex min-h-72 items-center justify-center rounded-[28px] p-8">
-                <p className="text-[14px] font-medium text-muted">
+              <div className="flex min-h-72 items-center justify-center rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-8">
+                <p className="text-[14px] font-medium text-[var(--t-text-muted)]">
                   Loading tasks and notes&hellip;
                 </p>
               </div>

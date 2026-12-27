@@ -10,6 +10,7 @@ import {
   Plus,
   Sparkles,
 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import type { RoomLink, RoomProject } from '@/components/project/types';
 
 interface ProjectQuestionsTabProps {
@@ -26,24 +27,29 @@ function getRoundBadge(status: string) {
   if (status === 'submitted') {
     return {
       label: 'Client replied',
-      classes: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+      classes: 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]',
+      dotClass: 'bg-[var(--t-success)]',
     };
   }
   if (status === 'active') {
     return {
       label: 'Awaiting reply',
-      classes: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+      classes: 'bg-[var(--t-accent-soft)] text-[var(--t-on-accent-soft)]',
+      dotClass: 'bg-[var(--t-accent)]',
     };
   }
   if (status === 'draft') {
     return {
       label: 'Draft — needs approval',
-      classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+      classes: 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]',
+      dotClass: 'bg-[var(--t-warning)]',
     };
   }
   return {
     label: status,
-    classes: 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300',
+    classes:
+      'border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-secondary)]',
+    dotClass: 'bg-[var(--t-text-muted)]',
   };
 }
 
@@ -56,22 +62,49 @@ export function ProjectQuestionsTab({
   onOpenChatTab,
   onCreateDraftRound,
 }: ProjectQuestionsTabProps) {
+  const orderedRounds = useMemo(
+    () => [...links].sort((a, b) => a.roundNumber - b.roundNumber),
+    [links],
+  );
+
+  const latestRound = orderedRounds[orderedRounds.length - 1] ?? null;
+  const [selectedRoundId, setSelectedRoundId] = useState<string | null>(null);
+
+  const activeRound = useMemo(
+    () =>
+      orderedRounds.find((r) => r.id === selectedRoundId) ?? latestRound ?? null,
+    [orderedRounds, selectedRoundId, latestRound],
+  );
+
   const hasOpenRound = links.some(
     (l) => l.status === 'draft' || l.status === 'active',
   );
 
+  const totalQuestions = links.reduce((sum, l) => sum + l.questions.length, 0);
+  const confirmedQuestions = links.reduce(
+    (sum, l) =>
+      sum + l.questions.filter((q) => q.answerClarity === 'confirmed').length,
+    0,
+  );
+
   return (
-    <div className="space-y-4 sm:space-y-5">
-      <section className="bento-card rounded-[28px] p-6 sm:p-7">
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-7">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-[20px] font-semibold tracking-tight">
+          <div className="flex flex-col gap-1.5">
+            <h2 className="home-font-display text-[20px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]">
               Client Questions &amp; Replies
             </h2>
-            <p className="mt-1 text-[14px] text-muted">
+            <p className="text-[14px] text-[var(--t-text-secondary)]">
               Every question sent to {project.clientName} paired directly with
               the answers they submitted.
             </p>
+            {links.length > 0 && (
+              <p className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                {links.length} round{links.length === 1 ? '' : 's'} &middot;{' '}
+                {confirmedQuestions} of {totalQuestions} answered
+              </p>
+            )}
           </div>
 
           {!hasOpenRound && (
@@ -82,193 +115,256 @@ export function ProjectQuestionsTab({
                 await onCreateDraftRound();
                 onOpenChatTab();
               }}
-              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:opacity-60"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Start Follow-Up Round</span>
             </button>
           )}
         </div>
+
+        {orderedRounds.length > 0 && (
+          <div className="mt-5 border-t border-[var(--t-hairline)] pt-4">
+            <div
+              role="tablist"
+              aria-label="Clarification rounds"
+              className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-1"
+            >
+              {orderedRounds.map((round) => {
+                const isSelected = activeRound?.id === round.id;
+                const badge = getRoundBadge(round.status);
+
+                return (
+                  <button
+                    key={round.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedRoundId(round.id)}
+                    className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium tabular-nums transition-colors ${
+                      isSelected
+                        ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                        : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${badge.dotClass}`}
+                      aria-hidden="true"
+                    />
+                    <span>Round {round.roundNumber}</span>
+                    <span className="home-font-mono text-[11px] opacity-75">
+                      ({round.questions.length})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
-      {links.length === 0 ? (
-        <section className="bento-card rounded-[28px] p-10 text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-500/12 text-indigo-500">
-            <MessageSquare className="h-5 w-5" aria-hidden="true" />
+      {!activeRound ? (
+        <section className="rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-10 text-center shadow-[var(--t-shadow-card)]">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-accent)]">
+            <MessageSquare
+              className="h-5 w-5"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
           </div>
-          <h3 className="mt-3 text-[18px] font-semibold">
+          <h3 className="home-font-display mt-3 text-[18px] font-semibold text-[var(--t-text-strong)]">
             No clarification rounds yet
           </h3>
-          <p className="mx-auto mt-1 max-w-md text-[14px] text-muted">
+          <p className="mx-auto mt-1.5 max-w-md text-[14px] text-[var(--t-text-secondary)]">
             Use the AI Assistant tab to draft questions and approve a shareable
             client link.
           </p>
           <button
             type="button"
             onClick={onOpenChatTab}
-            className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#18181b] px-5 py-2.5 text-[13.5px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+            className="mt-5 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <Sparkles className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             <span>Open AI Assistant</span>
           </button>
         </section>
       ) : (
-        <div className="space-y-4">
-          {links.map((round) => {
-            const badge = getRoundBadge(round.status);
+        (() => {
+          const badge = getRoundBadge(activeRound.status);
 
-            return (
-              <section
-                key={round.id}
-                className="bento-card rounded-[28px] p-6 sm:p-7"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <h3 className="text-[18px] font-semibold">
-                      Round {round.roundNumber}
-                    </h3>
-                    <span
-                      className={`rounded-full px-3 py-1 text-[12px] font-medium ${badge.classes}`}
-                    >
-                      {badge.label}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {round.status === 'active' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onCopyClientMessage(round)}
-                          className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                        >
-                          {copiedLinkId === round.id ? (
-                            <Check
-                              className="h-4 w-4 text-emerald-400"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <ClipboardCopy
-                              className="h-4 w-4"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span>
-                            {copiedLinkId === round.id
-                              ? 'Copied! Ready to Paste'
-                              : 'Copy Pre-Written Message + Link'}
-                          </span>
-                        </button>
-                        <a
-                          href={`/q/${round.token}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2 text-[13px] font-medium transition hover:border-indigo-500/40"
-                        >
-                          <ExternalLink
-                            className="h-3.5 w-3.5 text-indigo-500"
-                            aria-hidden="true"
-                          />
-                          <span>Open Link</span>
-                        </a>
-                      </>
-                    )}
-
-                    {round.status === 'draft' && (
-                      <button
-                        type="button"
-                        onClick={onOpenChatTab}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-4 py-2 text-[13px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
-                      >
-                        <Sparkles className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
-                        <span>Edit &amp; Approve in AI Assistant</span>
-                      </button>
-                    )}
-                  </div>
+          return (
+            <section
+              key={activeRound.id}
+              role="tabpanel"
+              aria-label={`Round ${activeRound.roundNumber}`}
+              className="flex flex-col gap-5 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-7"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--t-hairline)] pb-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h3 className="home-font-display text-[18px] font-semibold text-[var(--t-text-strong)] tabular-nums">
+                    Round {activeRound.roundNumber}
+                  </h3>
+                  <span
+                    className={`home-font-mono rounded-md px-2.5 py-0.5 text-[12px] font-medium ${badge.classes}`}
+                  >
+                    {badge.label}
+                  </span>
                 </div>
 
-                {round.clientNote && (
-                  <div className="mt-4 rounded-2xl border border-emerald-500/25 bg-emerald-500/8 px-4 py-3">
-                    <p className="text-[11.5px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
-                      Client Note
-                    </p>
-                    <p className="mt-1 text-[14px] italic">
-                      &ldquo;{round.clientNote}&rdquo;
-                    </p>
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {activeRound.status === 'active' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onCopyClientMessage(activeRound)}
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
+                      >
+                        {copiedLinkId === activeRound.id ? (
+                          <Check
+                            className="h-4 w-4 text-[var(--t-success)]"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ClipboardCopy
+                            className="h-4 w-4"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>
+                          {copiedLinkId === activeRound.id
+                            ? 'Copied! Ready to Paste'
+                            : 'Copy Pre-Written Message + Link'}
+                        </span>
+                      </button>
+                      <a
+                        href={`/q/${activeRound.token}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-control-border)]"
+                      >
+                        <ExternalLink
+                          className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
+                        <span>Open Link</span>
+                      </a>
+                    </>
+                  )}
 
-                <ol className="mt-5 space-y-3">
-                  {round.questions.map((q) => (
-                    <li
-                      key={q.id}
-                      className="bg-subtle/60 rounded-[20px] border border-[var(--border-subtle)] p-4 sm:p-5"
+                  {activeRound.status === 'draft' && (
+                    <button
+                      type="button"
+                      onClick={onOpenChatTab}
+                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <span className="text-[12px] font-semibold text-indigo-500">
-                          Question {q.priorityOrder}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] font-medium ${
-                            q.answerClarity === 'confirmed'
-                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                              : q.answerClarity === 'still_unclear'
-                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                : 'bg-zinc-500/12 text-muted'
-                          }`}
-                        >
-                          {q.answerClarity === 'confirmed' ? (
-                            <CheckCircle2
-                              className="h-3 w-3"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <Clock className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          {q.answerClarity === 'confirmed'
-                            ? 'Confirmed'
-                            : q.answerClarity === 'still_unclear'
-                              ? 'Needs follow-up'
-                              : round.status === 'draft'
-                                ? 'Not sent yet'
-                                : 'Awaiting reply'}
-                        </span>
-                      </div>
+                      <Sparkles
+                        className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <span>Edit &amp; Approve in AI Assistant</span>
+                    </button>
+                  )}
+                </div>
+              </div>
 
-                      <p className="mt-2 text-[15px] font-medium leading-snug">
+              {activeRound.clientNote && (
+                <div className="rounded-xl border border-[var(--t-hairline)] border-l-2 border-l-[var(--t-success)] bg-[var(--t-surface-low)] px-4 py-3">
+                  <p className="home-font-mono text-[12px] font-medium text-[var(--t-success)]">
+                    Client note
+                  </p>
+                  <p className="mt-1 text-[14px] leading-[1.55] text-[var(--t-text-strong)]">
+                    &ldquo;{activeRound.clientNote}&rdquo;
+                  </p>
+                </div>
+              )}
+
+              <ol className="divide-y divide-[var(--t-hairline)]">
+                {activeRound.questions.map((q) => (
+                  <li
+                    key={q.id}
+                    className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="home-font-mono inline-flex items-center rounded-md bg-[var(--t-accent-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--t-on-accent-soft)] tabular-nums">
+                        Q{q.priorityOrder}
+                      </span>
+
+                      <span
+                        className={`home-font-mono inline-flex items-center gap-1 rounded-md px-2.5 py-0.5 text-[12px] font-medium ${
+                          q.answerClarity === 'confirmed'
+                            ? 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]'
+                            : q.answerClarity === 'still_unclear'
+                              ? 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]'
+                              : 'border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-muted)]'
+                        }`}
+                      >
+                        {q.answerClarity === 'confirmed' ? (
+                          <CheckCircle2
+                            className="h-3 w-3"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Clock
+                            className="h-3 w-3"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                        )}
+                        {q.answerClarity === 'confirmed'
+                          ? 'Confirmed'
+                          : q.answerClarity === 'still_unclear'
+                            ? 'Needs follow-up'
+                            : activeRound.status === 'draft'
+                              ? 'Not sent yet'
+                              : 'Awaiting reply'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <p className="text-[15px] font-medium leading-[1.45] text-[var(--t-text-strong)]">
                         {q.questionText}
                       </p>
-
                       {q.whyItMatters && (
-                        <p className="mt-1 text-[12.5px] text-muted">
+                        <p className="mt-1 text-[13px] leading-[1.5] text-[var(--t-text-secondary)]">
                           {q.whyItMatters}
                         </p>
                       )}
+                    </div>
 
-                      <div className="mt-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2.5">
-                        <p className="text-[11.5px] font-medium text-muted">
-                          Client Reply
-                        </p>
-                        <p
-                          className={`mt-1 text-[14px] ${
-                            q.answerText
-                              ? 'font-medium text-[var(--text-main)]'
-                              : 'italic text-muted'
-                          }`}
-                        >
-                          {q.answerText ??
-                            (round.status === 'draft'
-                              ? 'Waiting for you to approve and send the link.'
-                              : 'No reply submitted yet.')}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            );
-          })}
-        </div>
+                    <div
+                      className={`rounded-xl border border-[var(--t-hairline)] border-l-2 bg-[var(--t-surface-low)] px-4 py-3 ${
+                        q.answerText
+                          ? 'border-l-[var(--t-success)]'
+                          : 'border-l-[var(--t-control-border)]'
+                      }`}
+                    >
+                      <p className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+                        Client reply
+                      </p>
+                      <p
+                        className={`mt-1 text-[14px] leading-[1.55] ${
+                          q.answerText
+                            ? 'font-medium text-[var(--t-text-strong)]'
+                            : 'text-[var(--t-text-muted)]'
+                        }`}
+                      >
+                        {q.answerText ??
+                          (activeRound.status === 'draft'
+                            ? 'Waiting for you to approve and send the link.'
+                            : 'No reply submitted yet.')}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          );
+        })()
       )}
     </div>
   );

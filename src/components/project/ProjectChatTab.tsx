@@ -318,37 +318,37 @@ export function ProjectChatTab({
 
   return (
     <>
-      {/* Full-Width Natural-Scroll Claude/Gemini Workspace */}
+      {/* Full-Width Natural-Scroll Workspace */}
       <section
         aria-label="AI Project Assistant"
-        className="bento-card flex min-h-[calc(100vh-11rem)] flex-col justify-between rounded-[28px]"
+        className="flex min-h-[calc(100vh-11rem)] flex-col justify-between rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] shadow-[var(--t-shadow-card)]"
       >
         {/* Top Bar with Context-Aware Questions / Invite Action */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4 sm:px-7 sm:py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--t-hairline)] px-6 py-4 sm:px-7 sm:py-5">
           <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-500">
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--t-accent-soft)] text-[var(--t-accent)]">
+              <Sparkles className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </span>
             <div>
-              <h2 className="text-[18px] font-semibold tracking-tight">
+              <h2 className="home-font-display text-[18px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]">
                 AI Project Assistant
               </h2>
-              <p className="text-[13px] text-muted">
+              <p className="text-[13px] text-[var(--t-text-secondary)]">
                 Ask doubts, generate Client Agreement PDFs, write formal emails,
                 or refine clarification questions.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {editableLink?.status === 'draft' && (
               <button
                 type="button"
                 onClick={() => setQuestionsDrawerOpen((prev) => !prev)}
-                className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
               >
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                <span>
+                <span className="h-2 w-2 rounded-full bg-[var(--t-warning)]" />
+                <span className="tabular-nums">
                   {questionsDrawerOpen
                     ? 'Hide Draft Questions'
                     : `Draft Questions (${editableLink.questions.length}) · Review & Approve`}
@@ -361,15 +361,16 @@ export function ProjectChatTab({
                 <button
                   type="button"
                   onClick={() => onCopyClientMessage(editableLink)}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
                 >
                   {copiedLinkId === editableLink.id ? (
                     <Check
-                      className="h-3.5 w-3.5 text-emerald-400"
+                      className="h-4 w-4 text-[var(--t-success)]"
+                      strokeWidth={1.5}
                       aria-hidden="true"
                     />
                   ) : (
-                    <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ClipboardCopy className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   )}
                   <span>
                     {copiedLinkId === editableLink.id
@@ -380,14 +381,14 @@ export function ProjectChatTab({
                 <button
                   type="button"
                   onClick={() => setQuestionsDrawerOpen((prev) => !prev)}
-                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-full border px-4 py-2 text-[13px] font-medium transition cursor-pointer ${
+                  className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border px-4 py-2 text-[13px] font-medium transition-colors ${
                     questionsDrawerOpen
-                      ? 'border-indigo-500/50 bg-indigo-500/10 text-indigo-500'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] hover:border-indigo-500/40'
+                      ? 'border-[var(--t-accent)] bg-[var(--t-accent-soft)] text-[var(--t-on-accent-soft)]'
+                      : 'border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-strong)] hover:border-[var(--t-control-border)]'
                   }`}
                 >
-                  <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
+                  <ListChecks className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+                  <span className="tabular-nums">
                     {questionsDrawerOpen
                       ? 'Hide Questions'
                       : `Questions (${editableLink.questions.length})`}
@@ -400,9 +401,9 @@ export function ProjectChatTab({
               <button
                 type="button"
                 onClick={onOpenQuestionsTab}
-                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-[13px] font-medium text-emerald-700 transition hover:bg-emerald-500/15 dark:text-emerald-300 cursor-pointer"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--t-success)]/30 bg-[var(--t-success-bg)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-success-bg)] transition-opacity hover:opacity-90"
               >
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                 <span>View Client Replies</span>
               </button>
             )}
@@ -432,12 +433,12 @@ export function ProjectChatTab({
                 return (
                   <div
                     key={msg.id}
-                    className="bg-subtle/70 rounded-[22px] border border-[var(--border-subtle)] p-4 sm:p-5"
+                    className="rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 sm:p-5"
                   >
-                    <p className="font-mono text-[11px] font-semibold uppercase tracking-wider text-muted">
-                      Original Client Message ({project.clientName})
+                    <p className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+                      Original client message ({project.clientName})
                     </p>
-                    <p className="mt-2 text-[14.5px] leading-relaxed whitespace-pre-wrap">
+                    <p className="mt-2 text-[14px] leading-[1.6] text-[var(--t-text-strong)] whitespace-pre-wrap">
                       {msg.content}
                     </p>
                   </div>
@@ -447,7 +448,7 @@ export function ProjectChatTab({
               if (isUser) {
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[78%] rounded-[22px] rounded-tr-sm bg-[#18181b] px-5 py-3.5 text-[14.5px] leading-relaxed text-white dark:bg-white dark:text-[#0b0b0f]">
+                    <div className="max-w-[78%] rounded-2xl rounded-tr-sm bg-[var(--t-primary)] px-5 py-3.5 text-[14px] leading-[1.6] text-[var(--t-on-primary)]">
                       <p className="whitespace-pre-wrap">{msg.content}</p>
                     </div>
                   </div>
@@ -456,18 +457,19 @@ export function ProjectChatTab({
 
               return (
                 <div key={msg.id} className="flex items-start gap-3.5">
-                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-500">
-                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--t-accent-soft)] text-[var(--t-accent)]">
+                    <Sparkles className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   </span>
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="bg-subtle/55 rounded-[22px] rounded-tl-sm border border-[var(--border-subtle)] px-5 py-4">
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <div className="rounded-2xl rounded-tl-sm border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-5 py-4">
                       <MarkdownMessage content={msg.content} />
 
                       {updatedQuestions && (
-                        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[var(--t-hairline)] pt-3">
+                          <span className="home-font-mono inline-flex items-center gap-1.5 rounded-md bg-[var(--t-success-bg)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--t-on-success-bg)]">
                             <CheckCircle2
                               className="h-3.5 w-3.5"
+                              strokeWidth={1.5}
                               aria-hidden="true"
                             />
                             Updated clarification questions
@@ -475,7 +477,7 @@ export function ProjectChatTab({
                           <button
                             type="button"
                             onClick={() => setQuestionsDrawerOpen(true)}
-                            className="text-[12.5px] font-semibold text-indigo-500 hover:underline cursor-pointer"
+                            className="cursor-pointer text-[13px] font-medium text-[var(--t-accent)] hover:underline"
                           >
                             Review &amp; Approve &rarr;
                           </button>
@@ -503,13 +505,14 @@ export function ProjectChatTab({
 
             {sendingChat && (
               <div className="flex items-start gap-3.5">
-                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-500/15 text-indigo-500">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--t-accent-soft)] text-[var(--t-accent)]">
                   <Loader2
                     className="h-4 w-4 animate-spin"
+                    strokeWidth={1.5}
                     aria-hidden="true"
                   />
                 </span>
-                <div className="bg-subtle/55 rounded-[22px] rounded-tl-sm border border-[var(--border-subtle)] px-5 py-3.5 text-[14px] text-muted">
+                <div className="rounded-2xl rounded-tl-sm border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-5 py-3.5 text-[14px] text-[var(--t-text-muted)]">
                   Working on your request&hellip;
                 </div>
               </div>
@@ -518,7 +521,7 @@ export function ProjectChatTab({
             {/* Context-Aware Suggestions Right After Latest Message */}
             {!sendingChat && (
               <div className="pt-2">
-                <p className="mb-2.5 text-[12px] font-medium text-muted">
+                <p className="home-font-mono mb-2.5 text-[12px] font-medium text-[var(--t-text-muted)]">
                   Suggested next
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -527,7 +530,7 @@ export function ProjectChatTab({
                       key={prompt}
                       type="button"
                       onClick={() => void onSendMessage(prompt)}
-                      className="bg-subtle/75 rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[12.5px] font-medium text-muted transition hover:border-indigo-500/45 hover:text-[var(--text-main)] cursor-pointer"
+                      className="cursor-pointer rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-2 text-[13px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-accent)] hover:text-[var(--t-text-strong)]"
                     >
                       {prompt}
                     </button>
@@ -546,7 +549,7 @@ export function ProjectChatTab({
             >
               <form
                 onSubmit={handleSubmitChat}
-                className="flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[#f4f4f6]/92 py-1.5 pr-2 pl-5 shadow-xl backdrop-blur-xl transition-all duration-200 focus-within:border-indigo-500/45 focus-within:ring-2 focus-within:ring-indigo-500/15 dark:bg-[#1c1e2b]/92"
+                className="flex items-center gap-2 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)]/95 py-2 pr-2.5 pl-4 shadow-lg backdrop-blur-xl transition-colors duration-150 focus-within:border-[var(--t-accent)]"
               >
                 <textarea
                   rows={1}
@@ -555,22 +558,23 @@ export function ProjectChatTab({
                   onKeyDown={handleKeyDown}
                   disabled={sendingChat}
                   placeholder="Ask AI assistant — doubts, Agreement PDF, or client email..."
-                  className="max-h-28 min-h-[24px] flex-1 resize-none border-0 bg-transparent py-2 text-[14.5px] leading-snug text-[var(--text-main)] placeholder:text-muted focus:outline-none focus:ring-0 focus-visible:outline-none"
+                  className="max-h-28 min-h-[24px] flex-1 resize-none border-0 bg-transparent py-1.5 text-[14px] leading-snug text-[var(--t-text-strong)] placeholder:text-[var(--t-text-muted)] focus:outline-none focus:ring-0 focus-visible:outline-none"
                 />
 
                 <button
                   type="submit"
                   disabled={sendingChat || !draftChat.trim()}
                   aria-label="Send message"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#18181b] text-white transition-all duration-200 hover:scale-105 hover:opacity-90 disabled:scale-100 disabled:opacity-35 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[var(--t-primary)] text-[var(--t-on-primary)] transition-colors duration-150 hover:bg-[var(--t-primary-hover)] disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   {sendingChat ? (
                     <Loader2
                       className="h-4 w-4 animate-spin"
+                      strokeWidth={1.5}
                       aria-hidden="true"
                     />
                   ) : (
-                    <Send className="h-4 w-4" aria-hidden="true" />
+                    <Send className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   )}
                 </button>
               </form>
@@ -612,7 +616,7 @@ export function ProjectChatTab({
 
               <aside
                 aria-label="Clarification Questions Pad"
-                className={`subtle-scrollbar flex w-full flex-col justify-between rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-xl sm:p-6 lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto ${
+                className={`subtle-scrollbar flex w-full flex-col justify-between rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-5 shadow-xl sm:p-6 lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto ${
                   isResizingPad
                     ? 'transition-none'
                     : 'transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]'
@@ -623,14 +627,14 @@ export function ProjectChatTab({
                 }`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+                  <div className="flex items-start justify-between gap-3 border-b border-[var(--t-hairline)] pb-4">
                     <div className="min-w-0 flex-1">
-                      <span className="inline-flex items-center rounded-full bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      <span className="home-font-mono inline-flex items-center rounded-md bg-[var(--t-accent-soft)] px-2.5 py-0.5 text-[12px] font-medium text-[var(--t-on-accent-soft)]">
                         {editableLink?.status === 'active'
-                          ? 'Approved Client Link'
-                          : 'Draft Questions'}
+                          ? 'Approved client link'
+                          : 'Draft questions'}
                       </span>
-                      <h3 className="mt-2 text-[18px] font-semibold tracking-tight">
+                      <h3 className="home-font-display mt-2 text-[18px] font-semibold tracking-[-0.015em] text-[var(--t-text-strong)]">
                         {editableLink?.status === 'active'
                           ? `Round ${editableLink.roundNumber} · Ready to Share`
                           : `Review Questions (${editableLink?.questions.length ?? 0})`}
@@ -703,10 +707,10 @@ export function ProjectChatTab({
                 ) : (
                   <div className="mt-4 space-y-4">
                     {editableLink && (
-                      <div className="bg-subtle/60 rounded-[18px] border border-[var(--border-subtle)] p-4">
+                      <div className="rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                            Client Greeting
+                          <span className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
+                            Client greeting
                           </span>
                           {!editingIntro && (
                             <button
@@ -715,7 +719,7 @@ export function ProjectChatTab({
                                 setIntroText(editableLink.introMessage);
                                 setEditingIntro(true);
                               }}
-                              className="text-[12.5px] font-medium text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
+                              className="cursor-pointer text-[12px] font-medium text-[var(--t-accent)] hover:underline"
                             >
                               Edit
                             </button>
@@ -769,10 +773,10 @@ export function ProjectChatTab({
                           return (
                             <li
                               key={q.id}
-                              className="bg-subtle/60 rounded-[18px] border border-[var(--border-subtle)] p-4 transition-colors hover:border-indigo-500/30"
+                              className="rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 transition-colors hover:border-[var(--t-control-border)]"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11.5px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                <span className="home-font-mono inline-flex items-center rounded-md bg-[var(--t-accent-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--t-on-accent-soft)] tabular-nums">
                                   Q{q.priorityOrder}
                                 </span>
                                 {!isEditing && (
@@ -908,7 +912,7 @@ export function ProjectChatTab({
               </div>
 
               {editableLink && editableLink.questions.length > 0 && (
-                <div className="mt-6 border-t border-[var(--border-subtle)] pt-4">
+                <div className="mt-6 border-t border-[var(--t-hairline)] pt-4">
                   {editableLink.status === 'draft' ? (
                     <div className="space-y-2.5">
                       <button
@@ -917,43 +921,46 @@ export function ProjectChatTab({
                         onClick={async () => {
                           await onApproveLink(editableLink.id);
                         }}
-                        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#18181b] px-4 py-2.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                        className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:opacity-60"
                       >
                         {busyAction === 'approve-link' ? (
                           <Loader2
                             className="h-4 w-4 animate-spin"
+                            strokeWidth={1.5}
                             aria-hidden="true"
                           />
                         ) : (
-                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          <CheckCircle2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                         )}
-                        <span>
+                        <span className="tabular-nums">
                           Approve &amp; Generate Link (
                           {editableLink.questions.length})
                         </span>
                       </button>
-                      <p className="text-center text-[12px] text-muted">
+                      <p className="text-center text-[12px] text-[var(--t-text-muted)]">
                         Link activates only after your approval.
                       </p>
                     </div>
                   ) : (
                     <div className="space-y-2.5">
-                      <p className="text-center text-[12px] text-muted">
+                      <p className="text-center text-[12px] text-[var(--t-text-muted)]">
                         Pre-written invite message + link ready to copy-paste.
                       </p>
                       <button
                         type="button"
                         onClick={() => onCopyClientMessage(editableLink)}
-                        className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#18181b] px-4 py-2.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                        className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
                       >
                         {copiedLinkId === editableLink.id ? (
                           <Check
-                            className="h-4 w-4 text-emerald-400"
+                            className="h-4 w-4 text-[var(--t-success)]"
+                            strokeWidth={1.5}
                             aria-hidden="true"
                           />
                         ) : (
                           <ClipboardCopy
                             className="h-4 w-4"
+                            strokeWidth={1.5}
                             aria-hidden="true"
                           />
                         )}
@@ -967,10 +974,11 @@ export function ProjectChatTab({
                         href={`/q/${editableLink.token}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2 text-[13px] font-medium transition hover:border-indigo-500/40"
+                        className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-2 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-control-border)]"
                       >
                         <ExternalLink
-                          className="h-3.5 w-3.5 text-indigo-500"
+                          className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                          strokeWidth={1.5}
                           aria-hidden="true"
                         />
                         <span>Open Live Client Link</span>
@@ -998,20 +1006,20 @@ export function ProjectChatTab({
               if (e.target === e.currentTarget) setPreviewDoc(null);
             }}
           >
-            <div className="animate-drawer-in subtle-scrollbar flex h-full w-full max-w-2xl flex-col justify-between overflow-y-auto border-l border-[var(--border-subtle)] bg-white p-6 text-[#111827] shadow-2xl sm:p-8 dark:bg-[#131520] dark:text-[#f5f6fa]">
+            <div className="animate-drawer-in subtle-scrollbar flex h-full w-full max-w-2xl flex-col justify-between overflow-y-auto border-l border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 text-[var(--t-text)] shadow-2xl sm:p-8">
               <div>
-                <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] pb-5">
+                <div className="flex items-start justify-between gap-4 border-b border-[var(--t-hairline)] pb-5">
                   <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-500/15 text-indigo-500">
-                      <FileText className="h-5 w-5" aria-hidden="true" />
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--t-accent-soft)] text-[var(--t-accent)]">
+                      <FileText className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-500">
+                      <span className="home-font-mono text-[12px] font-medium text-[var(--t-accent)]">
                         {previewDoc.docType === 'agreement'
-                          ? 'Project Scope Agreement'
+                          ? 'Project scope agreement'
                           : previewDoc.docType === 'proposal'
-                            ? 'Client Proposal'
-                            : 'Scope Summary'}
+                            ? 'Client proposal'
+                            : 'Scope summary'}
                       </span>
                       <h3
                         id="doc-preview-title"
@@ -1058,20 +1066,20 @@ export function ProjectChatTab({
                   </div>
                 )}
 
-                <div className="bg-subtle/70 mt-5 grid grid-cols-1 gap-3 rounded-2xl border border-[var(--border-subtle)] p-4 sm:grid-cols-2">
+                <div className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 sm:grid-cols-2">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    <p className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
                       Client
                     </p>
-                    <p className="mt-0.5 text-[14px] font-medium">
+                    <p className="mt-0.5 text-[14px] font-medium text-[var(--t-text-strong)]">
                       {project.clientName}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    <p className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
                       Project
                     </p>
-                    <p className="mt-0.5 text-[14px] font-medium">
+                    <p className="mt-0.5 text-[14px] font-medium text-[var(--t-text-strong)]">
                       {project.title}
                     </p>
                   </div>

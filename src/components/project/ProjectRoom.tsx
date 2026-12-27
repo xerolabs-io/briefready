@@ -50,26 +50,26 @@ function getHeaderStatusPill(project: RoomProject, links: RoomLink[]) {
   ) {
     return {
       label: 'Ready to build',
-      classes: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+      classes: 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]',
     };
   }
   const hasActive = links.some((l) => l.status === 'active');
   if (hasActive) {
     return {
       label: 'Awaiting client reply',
-      classes: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+      classes: 'bg-[var(--t-accent-soft)] text-[var(--t-on-accent-soft)]',
     };
   }
   const hasDraft = links.some((l) => l.status === 'draft');
   if (hasDraft) {
     return {
       label: 'Questions in draft',
-      classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+      classes: 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]',
     };
   }
   return {
     label: 'Needs clarification',
-    classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+    classes: 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]',
   };
 }
 
@@ -278,51 +278,59 @@ export function ProjectRoom({
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="home-enter space-y-5">
       {/* Top Project Header Card */}
-      <section className="bento-card rounded-[28px] p-6 sm:p-8">
-        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-          <div>
+      <section className="rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-8">
+        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
+          <div className="flex flex-col gap-2.5">
             <Link
               href="/projects"
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-muted transition hover:text-[var(--text-main)]"
+              className="inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-[var(--t-text-muted)] transition-colors hover:text-[var(--t-text-strong)]"
             >
-              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
               <span>My Projects</span>
             </Link>
 
-            <div className="mt-3 flex flex-wrap items-center gap-2.5">
-              <h1 className="text-[26px] font-semibold tracking-tight sm:text-[32px]">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="home-font-display text-[26px] leading-[1.15] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] sm:text-[32px]">
                 {project.title}
               </h1>
               <span
-                className={`rounded-full px-3 py-1 text-[12px] font-medium ${statusPill.classes}`}
+                className={`home-font-mono rounded-md px-2.5 py-0.5 text-[12px] font-medium ${statusPill.classes}`}
               >
                 {statusPill.label}
               </span>
             </div>
 
-            <p className="mt-1 text-[14px] text-muted">
-              Client: <strong className="font-medium text-[var(--text-main)]">{project.clientName}</strong>
+            <p className="text-[14px] text-[var(--t-text-secondary)]">
+              Client:{' '}
+              <strong className="font-medium text-[var(--t-text-strong)]">
+                {project.clientName}
+              </strong>
               {project.deadlineText ? ` · Timeline: ${project.deadlineText}` : ''}
               {project.budgetText ? ` · Budget: ${project.budgetText}` : ''}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             {activeLink && (
               <button
                 type="button"
                 onClick={() => handleCopyClientMessage(activeLink)}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-4 py-2 text-[13px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-2 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-control-border)]"
               >
                 {copiedLinkId === activeLink.id ? (
                   <Check
-                    className="h-4 w-4 text-emerald-500"
+                    className="h-4 w-4 text-[var(--t-success)]"
+                    strokeWidth={1.5}
                     aria-hidden="true"
                   />
                 ) : (
-                  <ClipboardCopy className="h-4 w-4" aria-hidden="true" />
+                  <ClipboardCopy
+                    className="h-4 w-4 text-[var(--t-text-muted)]"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
                 )}
                 <span>
                   {copiedLinkId === activeLink.id
@@ -344,18 +352,18 @@ export function ProjectRoom({
                     : 'Removed from weekly commitments.',
                 )
               }
-              className={`inline-flex min-h-10 items-center gap-1.5 rounded-full px-5 py-2 text-[13.5px] font-semibold transition cursor-pointer ${
+              className={`inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-[13px] font-medium transition-colors ${
                 project.isCommitted
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                  : 'bg-[#18181b] text-white hover:opacity-90 dark:bg-white dark:text-[#0b0b0f]'
+                  ? 'bg-[var(--t-success)] text-white hover:opacity-90'
+                  : 'bg-[var(--t-primary)] text-[var(--t-on-primary)] hover:bg-[var(--t-primary-hover)]'
               }`}
             >
               {busyAction === 'commit' ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
               ) : (
-                <CalendarClock className="h-4 w-4" aria-hidden="true" />
+                <CalendarClock className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               )}
-              <span>
+              <span className="tabular-nums">
                 {project.isCommitted
                   ? `Scheduled (${project.estimatedHoursMax ?? project.estimatedHoursMin ?? 0}h)`
                   : 'Commit to Schedule'}
@@ -366,32 +374,32 @@ export function ProjectRoom({
               type="button"
               onClick={() => setDeleteModalOpen(true)}
               aria-label="Delete project"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:border-rose-500/40 hover:text-rose-500 cursor-pointer"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-muted)] transition-colors hover:border-[var(--t-error)]/40 hover:bg-[var(--t-error-bg)] hover:text-[var(--t-error)]"
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* 3 Clean Pill Tabs */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-5">
+        {/* 3 Aligned Tabs */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--t-hairline)] pt-5">
           <div
             role="tablist"
             aria-label="Project sections"
-            className="bg-subtle inline-flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-subtle)] p-1.5"
+            className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'chat'}
               onClick={() => setActiveTab('chat')}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13.5px] font-medium transition-all cursor-pointer ${
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
                 activeTab === 'chat'
-                  ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
-                  : 'text-muted hover:text-[var(--text-main)]'
+                  ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                  : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
               }`}
             >
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <Sparkles className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>AI Assistant</span>
             </button>
 
@@ -400,13 +408,13 @@ export function ProjectRoom({
               role="tab"
               aria-selected={activeTab === 'brief'}
               onClick={() => setActiveTab('brief')}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13.5px] font-medium transition-all cursor-pointer ${
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
                 activeTab === 'brief'
-                  ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
-                  : 'text-muted hover:text-[var(--text-main)]'
+                  ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                  : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
               }`}
             >
-              <FileText className="h-4 w-4" aria-hidden="true" />
+              <FileText className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Brief Review</span>
             </button>
 
@@ -415,16 +423,16 @@ export function ProjectRoom({
               role="tab"
               aria-selected={activeTab === 'questions'}
               onClick={() => setActiveTab('questions')}
-              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13.5px] font-medium transition-all cursor-pointer ${
+              className={`inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
                 activeTab === 'questions'
-                  ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
-                  : 'text-muted hover:text-[var(--text-main)]'
+                  ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                  : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
               }`}
             >
-              <MessageSquareText className="h-4 w-4" aria-hidden="true" />
+              <MessageSquareText className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Questions &amp; Replies</span>
               {unansweredCount > 0 && (
-                <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                <span className="home-font-mono rounded-md bg-[var(--t-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-accent-soft)] tabular-nums">
                   {unansweredCount}
                 </span>
               )}
@@ -434,7 +442,7 @@ export function ProjectRoom({
           {feedback && (
             <p
               role="status"
-              className="text-[13px] font-medium text-emerald-600 dark:text-emerald-400"
+              className="text-[13px] font-medium text-[var(--t-success)]"
             >
               {feedback}
             </p>

@@ -49,22 +49,23 @@ const PRIORITY_META: Record<
 > = {
   urgent: {
     label: 'Urgent',
-    classes: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+    classes: 'bg-[var(--t-error-bg)] text-[var(--t-on-error-bg)]',
     rank: 0,
   },
   high: {
     label: 'High',
-    classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+    classes: 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]',
     rank: 1,
   },
   normal: {
     label: 'Normal',
-    classes: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+    classes: 'bg-[var(--t-accent-soft)] text-[var(--t-on-accent-soft)]',
     rank: 2,
   },
   low: {
     label: 'Low',
-    classes: 'bg-zinc-500/12 text-muted',
+    classes:
+      'border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-muted)]',
     rank: 3,
   },
 };
@@ -81,20 +82,20 @@ const GROUP_META: Record<
   ready_to_start: {
     title: 'Ready to Start',
     subtitle: 'Clear scope tasks you can build immediately',
-    dotClass: 'bg-emerald-500',
-    pillClass: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+    dotClass: 'bg-[var(--t-success)]',
+    pillClass: 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]',
   },
   blocked_waiting_on_client: {
     title: 'Waiting on Client',
     subtitle: 'Unlocks automatically once the client replies to your link',
-    dotClass: 'bg-amber-500',
-    pillClass: 'bg-amber-500/12 text-amber-700 dark:text-amber-300',
+    dotClass: 'bg-[var(--t-warning)]',
+    pillClass: 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]',
   },
   done: {
     title: 'Completed',
     subtitle: 'Finished deliverables & verified milestones',
-    dotClass: 'bg-indigo-500',
-    pillClass: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
+    dotClass: 'bg-[var(--t-accent)]',
+    pillClass: 'bg-[var(--t-accent-soft)] text-[var(--t-on-accent-soft)]',
   },
 };
 
@@ -443,136 +444,154 @@ export function TasksWorkspace({
     : ['ready_to_start', 'blocked_waiting_on_client'];
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* Top Notion-Style Header & Weekly Commitment Snapshot */}
-      <section className="bento-card rounded-[28px] p-6 sm:p-8">
-        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-          <div>
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-indigo-500">
-              Execution &amp; Notes
-            </span>
-            <h1 className="mt-1.5 text-[28px] font-semibold tracking-tight sm:text-[34px]">
+    <div className="home-enter space-y-5">
+      {/* Top Header & Weekly Commitment Snapshot */}
+      <section className="flex flex-col gap-6 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-8">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-2">
+            <h1 className="home-font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] sm:text-[32px]">
               To-Do &amp; Workspace Notes
             </h1>
-            <p className="mt-1.5 max-w-2xl text-[14.5px] leading-relaxed text-muted">
+            <p className="max-w-2xl text-[15px] leading-[1.6] text-[var(--t-text-secondary)] text-pretty">
               Organize buildable client tasks, monitor items waiting on client
-              clarification, and keep structured Notion-style notes in one
-              place.
+              clarification, and keep structured workspace notes in one place.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
                 setNewTaskDefaultStatus('ready_to_start');
                 setNewTaskOpen(true);
               }}
-              className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[14px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] active:scale-[0.98]"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>New Task</span>
             </button>
           </div>
         </div>
 
-        {/* 4 Spacious Metric Cards */}
-        <div className="mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="bg-subtle/70 rounded-[20px] border border-[var(--border-subtle)] p-4">
-            <p className="text-[12.5px] font-medium text-muted">
+        {/* 4 Neutral Metric Cards */}
+        <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex h-full flex-col justify-between gap-2 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-5">
+            <p className="text-[13px] font-medium text-[var(--t-text-secondary)]">
               Ready to Start
             </p>
-            <p className="mt-1.5 text-[22px] font-semibold tracking-tight">
-              {readyAll.length}{' '}
-              <span className="text-[13.5px] font-normal text-muted">
+            <div className="flex items-baseline gap-2">
+              <span className="home-font-display text-[26px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
+                {readyAll.length}
+              </span>
+              <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
                 task{readyAll.length === 1 ? '' : 's'} &middot; {readyHours}h
               </span>
-            </p>
+            </div>
           </div>
 
-          <div className="bg-subtle/70 rounded-[20px] border border-[var(--border-subtle)] p-4">
-            <p className="text-[12.5px] font-medium text-muted">
+          <div className="flex h-full flex-col justify-between gap-2 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-5">
+            <p className="text-[13px] font-medium text-[var(--t-text-secondary)]">
               Waiting on Client
             </p>
-            <p className="mt-1.5 text-[22px] font-semibold tracking-tight">
-              {blockedAll.length}{' '}
-              <span className="text-[13.5px] font-normal text-muted">
+            <div className="flex items-baseline gap-2">
+              <span className="home-font-display text-[26px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
+                {blockedAll.length}
+              </span>
+              <span className="home-font-mono text-[12px] text-[var(--t-text-muted)]">
                 auto-unblock on reply
               </span>
-            </p>
+            </div>
           </div>
 
-          <div className="bg-subtle/70 rounded-[20px] border border-[var(--border-subtle)] p-4">
-            <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium text-muted">
+          <div className="flex h-full flex-col justify-between gap-2 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-5">
+            <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-[var(--t-text-secondary)]">
               <span>Completion</span>
-              <span className="font-mono">{completionPct}%</span>
-            </div>
-            <p className="mt-1.5 text-[22px] font-semibold tracking-tight">
-              {doneAll.length}
-              <span className="text-[14px] font-normal text-muted">
-                {' '}
-                / {tasksList.length} done
+              <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                {completionPct}%
               </span>
-            </p>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-card)]">
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
-                style={{ width: `${completionPct}%` }}
-              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-baseline gap-1.5">
+                <span className="home-font-display text-[26px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
+                  {doneAll.length}
+                </span>
+                <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                  / {tasksList.length} done
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--t-surface-high)]">
+                <div
+                  className="h-full rounded-full bg-[var(--t-success)] transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{ width: `${completionPct}%` }}
+                />
+              </div>
             </div>
           </div>
 
-          <div className="bg-subtle/70 rounded-[20px] border border-[var(--border-subtle)] p-4">
-            <div className="flex items-center justify-between gap-2 text-[12.5px] font-medium text-muted">
+          <div
+            className={`flex h-full flex-col justify-between gap-2 rounded-xl border bg-[var(--t-surface-low)] p-5 ${
+              isOverCap
+                ? 'border-[var(--t-error)]'
+                : 'border-[var(--t-hairline)]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[13px] font-medium text-[var(--t-text-secondary)]">
               <span>Weekly Committed</span>
               <span
-                className={`font-mono ${
-                  isOverCap
-                    ? 'text-rose-500'
-                    : 'text-emerald-600 dark:text-emerald-400'
+                className={`home-font-mono text-[12px] tabular-nums ${
+                  isOverCap ? 'text-[var(--t-error)]' : 'text-[var(--t-success)]'
                 }`}
               >
                 {loadPct}%
               </span>
             </div>
-            <p className="mt-1.5 text-[22px] font-semibold tracking-tight">
-              {committedHours}h
-              <span className="text-[14px] font-normal text-muted">
-                {' '}
-                / {weeklyCapacityHours}h cap
-              </span>
-            </p>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-card)]">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  isOverCap ? 'bg-rose-500' : 'bg-indigo-500'
-                }`}
-                style={{ width: `${loadPct}%` }}
-              />
+            <div className="flex flex-col gap-2">
+              <div className="flex items-baseline gap-1.5">
+                <span
+                  className={`home-font-display text-[26px] leading-none font-semibold tracking-[-0.02em] tabular-nums ${
+                    isOverCap
+                      ? 'text-[var(--t-error)]'
+                      : 'text-[var(--t-text-strong)]'
+                  }`}
+                >
+                  {committedHours}h
+                </span>
+                <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                  / {weeklyCapacityHours}h cap
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--t-surface-high)]">
+                <div
+                  className={`h-full rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isOverCap ? 'bg-[var(--t-error)]' : 'bg-[var(--t-accent)]'
+                  }`}
+                  style={{ width: `${loadPct}%` }}
+                />
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Notion-Style View Switcher & Filter Toolbar */}
-      <section className="bento-card flex flex-wrap items-center justify-between gap-3 rounded-[24px] px-4 py-3.5 sm:px-6">
+      {/* View Switcher & Filter Toolbar */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-4 py-3.5 shadow-[var(--t-shadow-card)] sm:px-6">
         <div
           role="tablist"
           aria-label="Workspace view"
-          className="bg-subtle inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] p-1"
+          className="inline-flex items-center gap-1 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-1"
         >
           <button
             type="button"
             role="tab"
             aria-selected={view === 'list'}
             onClick={() => setView('list')}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13.5px] font-medium transition cursor-pointer ${
+            className={`inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1 text-[13px] font-medium transition-colors ${
               view === 'list'
-                ? 'bg-[var(--bg-card)] text-[var(--text-main)] shadow-sm'
-                : 'text-muted hover:text-[var(--text-main)]'
+                ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
             }`}
           >
-            <ListTodo className="h-4 w-4" aria-hidden="true" />
+            <ListTodo className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             <span>List</span>
           </button>
 
@@ -581,13 +600,13 @@ export function TasksWorkspace({
             role="tab"
             aria-selected={view === 'board'}
             onClick={() => setView('board')}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13.5px] font-medium transition cursor-pointer ${
+            className={`inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1 text-[13px] font-medium transition-colors ${
               view === 'board'
-                ? 'bg-[var(--bg-card)] text-[var(--text-main)] shadow-sm'
-                : 'text-muted hover:text-[var(--text-main)]'
+                ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
             }`}
           >
-            <Columns3 className="h-4 w-4" aria-hidden="true" />
+            <Columns3 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             <span>Board</span>
           </button>
 
@@ -596,15 +615,15 @@ export function TasksWorkspace({
             role="tab"
             aria-selected={view === 'notes'}
             onClick={() => setView('notes')}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-[13.5px] font-medium transition cursor-pointer ${
+            className={`inline-flex min-h-8 cursor-pointer items-center gap-2 rounded-lg px-3.5 py-1 text-[13px] font-medium transition-colors ${
               view === 'notes'
-                ? 'bg-[var(--bg-card)] text-[var(--text-main)] shadow-sm'
-                : 'text-muted hover:text-[var(--text-main)]'
+                ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
             }`}
           >
-            <StickyNote className="h-4 w-4" aria-hidden="true" />
+            <StickyNote className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             <span>Notes</span>
-            <span className="rounded-full bg-indigo-500/12 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+            <span className="home-font-mono rounded-md bg-[var(--t-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-accent-soft)] tabular-nums">
               {notesList.length}
             </span>
           </button>
@@ -614,15 +633,17 @@ export function TasksWorkspace({
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--t-text-muted)]"
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
               <input
                 type="text"
+                aria-label="Search tasks"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search tasks or notes…"
-                className="bg-subtle w-48 rounded-full border border-[var(--border-subtle)] py-1.5 pr-3.5 pl-9 text-[13px] placeholder:text-muted focus:border-indigo-500/50 focus:outline-none sm:w-56"
+                placeholder="Search tasks"
+                className="min-h-10 w-48 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] pr-3.5 pl-9 text-[13px] text-[var(--t-text-strong)] placeholder:text-[var(--t-text-muted)] focus:border-[var(--t-accent)] focus:outline-none sm:w-56"
               />
             </div>
 
@@ -630,7 +651,7 @@ export function TasksWorkspace({
               value={projectFilter}
               aria-label="Filter tasks by project"
               onChange={(e) => setProjectFilter(e.target.value)}
-              className="bg-subtle max-w-[190px] rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[13px]"
+              className="min-h-10 max-w-[190px] rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 text-[13px] text-[var(--t-text-strong)]"
             >
               <option value="all">All Projects</option>
               <option value="personal">Personal Workspace</option>
@@ -645,7 +666,7 @@ export function TasksWorkspace({
               value={priorityFilter}
               aria-label="Filter tasks by priority"
               onChange={(e) => setPriorityFilter(e.target.value)}
-              className="bg-subtle rounded-full border border-[var(--border-subtle)] px-3.5 py-1.5 text-[13px]"
+              className="min-h-10 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 text-[13px] text-[var(--t-text-strong)]"
             >
               <option value="all">All Priorities</option>
               <option value="urgent">Urgent</option>
@@ -657,11 +678,12 @@ export function TasksWorkspace({
             {view === 'list' && (
               <button
                 type="button"
+                aria-pressed={showCompleted}
                 onClick={() => setShowCompleted((p) => !p)}
-                className={`rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition cursor-pointer ${
+                className={`min-h-10 cursor-pointer rounded-xl border px-3.5 text-[13px] font-medium transition-colors ${
                   showCompleted
-                    ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
-                    : 'border-[var(--border-subtle)] text-muted'
+                    ? 'border-[var(--t-accent)] bg-[var(--t-accent-soft)] text-[var(--t-on-accent-soft)]'
+                    : 'border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-muted)]'
                 }`}
               >
                 {showCompleted ? 'Showing Done' : 'Show Done'}
@@ -683,10 +705,10 @@ export function TasksWorkspace({
             return (
               <section
                 key={statusKey}
-                className="bento-card overflow-hidden rounded-[26px]"
+                className="overflow-hidden rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] shadow-[var(--t-shadow-card)]"
               >
                 {/* Section Header */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4 sm:px-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--t-hairline)] px-5 py-4 sm:px-6">
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
@@ -697,17 +719,17 @@ export function TasksWorkspace({
                         }))
                       }
                       aria-expanded={!isCollapsed}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg text-muted transition hover:bg-[var(--bg-subtle)] hover:text-[var(--text-main)] cursor-pointer"
+                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--t-text-muted)] transition-colors hover:bg-[var(--t-surface-low)] hover:text-[var(--t-text-strong)]"
                     >
                       {isCollapsed ? (
-                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                        <ChevronRight className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                       ) : (
-                        <ChevronDown className="h-4 w-4" aria-hidden="true" />
+                        <ChevronDown className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                       )}
                     </button>
 
                     <span
-                      className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12.5px] font-semibold ${meta.pillClass}`}
+                      className={`home-font-mono inline-flex items-center gap-2 rounded-md px-2.5 py-0.5 text-[12px] font-medium ${meta.pillClass}`}
                     >
                       <span
                         className={`h-2 w-2 rounded-full ${meta.dotClass}`}
@@ -715,11 +737,11 @@ export function TasksWorkspace({
                       {meta.title}
                     </span>
 
-                    <span className="font-mono text-[12.5px] text-muted">
+                    <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
                       {items.length} &middot; {groupHours}h
                     </span>
 
-                    <span className="hidden text-[13px] text-muted lg:inline">
+                    <span className="hidden text-[13px] text-[var(--t-text-secondary)] lg:inline">
                       {meta.subtitle}
                     </span>
                   </div>
@@ -730,9 +752,9 @@ export function TasksWorkspace({
                       setNewTaskDefaultStatus(statusKey);
                       setNewTaskOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-1.5 text-[12.5px] font-medium text-muted transition hover:border-indigo-500/40 hover:text-[var(--text-main)] cursor-pointer"
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[12px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-control-border)]"
                   >
-                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Plus className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                     <span>Add Task</span>
                   </button>
                 </div>
@@ -741,7 +763,7 @@ export function TasksWorkspace({
                   <>
                     {/* Desktop Column Headers */}
                     {items.length > 0 && (
-                      <div className="hidden border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/45 px-6 py-2.5 text-[11.5px] font-semibold uppercase tracking-wider text-muted md:grid md:grid-cols-[minmax(0,1fr)_185px_105px_115px_72px_92px] md:gap-4">
+                      <div className="home-font-mono hidden border-b border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-6 py-2.5 text-[12px] font-medium text-[var(--t-text-muted)] md:grid md:grid-cols-[minmax(0,1fr)_185px_105px_115px_72px_92px] md:gap-4">
                         <span>Task &amp; Checklist</span>
                         <span>Project</span>
                         <span>Priority</span>
@@ -753,12 +775,12 @@ export function TasksWorkspace({
 
                     {/* Rows */}
                     {items.length === 0 ? (
-                      <div className="px-6 py-6 text-[13.5px] text-muted">
+                      <div className="px-6 py-6 text-[13px] text-[var(--t-text-muted)]">
                         No tasks in {meta.title.toLowerCase()} matching your
                         current filters.
                       </div>
                     ) : (
-                      <ul className="divide-y divide-[var(--border-subtle)]">
+                      <ul className="divide-y divide-[var(--t-hairline)]">
                         {items.map((task) => {
                           const isDone = task.status === 'done';
                           const isBlocked =
@@ -779,9 +801,9 @@ export function TasksWorkspace({
                           return (
                             <li
                               key={task.id}
-                              className="group flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-[var(--bg-subtle)]/65 md:grid md:grid-cols-[minmax(0,1fr)_185px_105px_115px_72px_92px] md:items-center md:gap-4 md:px-6"
+                              className="group flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-[var(--t-surface-low)] md:grid md:grid-cols-[minmax(0,1fr)_185px_105px_115px_72px_92px] md:items-center md:gap-4 md:px-6"
                             >
-                              {/* Task Name + Quick Toggle + Notion Note Indicators */}
+                              {/* Task Name + Quick Toggle + Note Indicators */}
                               <div className="flex min-w-0 items-start gap-3">
                                 <button
                                   type="button"
@@ -802,22 +824,24 @@ export function TasksWorkspace({
                                       ? 'Mark as Ready to Start'
                                       : 'Mark as Done'
                                   }
-                                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition cursor-pointer ${
+                                  className={`mt-0.5 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors ${
                                     isDone
-                                      ? 'border-emerald-500 bg-emerald-500 text-white'
+                                      ? 'border-[var(--t-accent)] bg-[var(--t-accent)] text-[var(--t-on-accent)]'
                                       : isBlocked
-                                        ? 'border-amber-500/70 bg-amber-500/10 text-amber-500 hover:border-emerald-500'
-                                        : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-indigo-500'
+                                        ? 'border-[var(--t-warning)]/50 bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)] hover:border-[var(--t-accent)]'
+                                        : 'border-[var(--t-control-border)] bg-[var(--t-surface-card)] hover:border-[var(--t-accent)]'
                                   }`}
                                 >
                                   {isDone ? (
                                     <Check
-                                      className="h-3 w-3"
+                                      className="h-3.5 w-3.5"
+                                      strokeWidth={2}
                                       aria-hidden="true"
                                     />
                                   ) : isBlocked ? (
                                     <Lock
                                       className="h-2.5 w-2.5"
+                                      strokeWidth={1.5}
                                       aria-hidden="true"
                                     />
                                   ) : null}
@@ -827,19 +851,22 @@ export function TasksWorkspace({
                                   <button
                                     type="button"
                                     onClick={() => setActiveTaskId(task.id)}
-                                    className={`text-left text-[15px] font-medium leading-snug transition hover:text-indigo-500 cursor-pointer ${
-                                      isDone ? 'text-muted line-through' : ''
+                                    className={`cursor-pointer text-left text-[15px] font-medium leading-[1.45] transition-colors hover:text-[var(--t-accent)] ${
+                                      isDone
+                                        ? 'text-[var(--t-text-muted)] line-through'
+                                        : 'text-[var(--t-text-strong)]'
                                     }`}
                                   >
                                     {task.title}
                                   </button>
 
                                   {(checkTotal > 0 || task.notes.trim()) && (
-                                    <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] text-muted">
+                                    <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] text-[var(--t-text-muted)]">
                                       {checkTotal > 0 && (
-                                        <span className="inline-flex items-center gap-1 font-mono">
+                                        <span className="home-font-mono inline-flex items-center gap-1 tabular-nums">
                                           <CheckSquare
-                                            className="h-3 w-3 text-indigo-500"
+                                            className="h-3 w-3 text-[var(--t-accent)]"
+                                            strokeWidth={1.5}
                                             aria-hidden="true"
                                           />
                                           {checkDone}/{checkTotal}
@@ -848,7 +875,8 @@ export function TasksWorkspace({
                                       {task.notes.trim() && (
                                         <span className="inline-flex items-center gap-1">
                                           <FileText
-                                            className="h-3 w-3 text-muted"
+                                            className="h-3 w-3 text-[var(--t-text-muted)]"
+                                            strokeWidth={1.5}
                                             aria-hidden="true"
                                           />
                                           <span className="max-w-[260px] truncate">
@@ -866,10 +894,11 @@ export function TasksWorkspace({
                                 {task.projectId ? (
                                   <Link
                                     href={`/projects/${task.projectId}`}
-                                    className="bg-subtle inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[12px] font-medium transition hover:border-indigo-500/40"
+                                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-2.5 py-1 text-[12px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
                                   >
                                     <FolderKanban
-                                      className="h-3 w-3 shrink-0 text-indigo-500"
+                                      className="h-3 w-3 shrink-0 text-[var(--t-accent)]"
+                                      strokeWidth={1.5}
                                       aria-hidden="true"
                                     />
                                     <span className="truncate">
@@ -877,7 +906,7 @@ export function TasksWorkspace({
                                     </span>
                                   </Link>
                                 ) : (
-                                  <span className="bg-subtle inline-flex items-center rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[12px] text-muted">
+                                  <span className="inline-flex items-center rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-2.5 py-1 text-[12px] text-[var(--t-text-muted)]">
                                     Personal
                                   </span>
                                 )}
@@ -885,7 +914,7 @@ export function TasksWorkspace({
                                   <Link
                                     href={`/q/${projInfo.activeLinkToken}`}
                                     target="_blank"
-                                    className="text-[11px] font-medium text-amber-600 hover:underline dark:text-amber-300"
+                                    className="text-[12px] font-medium text-[var(--t-warning)] hover:underline"
                                   >
                                     Client link
                                   </Link>
@@ -913,7 +942,7 @@ export function TasksWorkspace({
                                     });
                                   }}
                                   title="Click to cycle priority"
-                                  className={`rounded-full px-2.5 py-1 text-[11.5px] font-semibold transition hover:opacity-85 cursor-pointer ${prio.classes}`}
+                                  className={`home-font-mono cursor-pointer rounded-md px-2.5 py-0.5 text-[12px] font-medium transition-opacity hover:opacity-85 ${prio.classes}`}
                                 >
                                   {prio.label}
                                 </button>
@@ -922,14 +951,15 @@ export function TasksWorkspace({
                               {/* Due Date */}
                               <div className="pl-8 md:pl-0">
                                 <span
-                                  className={`inline-flex items-center gap-1 text-[12.5px] ${
+                                  className={`home-font-mono inline-flex items-center gap-1 text-[12px] tabular-nums ${
                                     due.isOverdue && !isDone
-                                      ? 'font-semibold text-rose-500'
-                                      : 'text-muted'
+                                      ? 'font-semibold text-[var(--t-error)]'
+                                      : 'text-[var(--t-text-muted)]'
                                   }`}
                                 >
                                   <Calendar
                                     className="h-3 w-3 shrink-0"
+                                    strokeWidth={1.5}
                                     aria-hidden="true"
                                   />
                                   <span>{due.label}</span>
@@ -937,19 +967,20 @@ export function TasksWorkspace({
                               </div>
 
                               {/* Effort */}
-                              <div className="pl-8 font-mono text-[12.5px] text-muted md:pl-0">
+                              <div className="home-font-mono pl-8 text-[12px] text-[var(--t-text-muted)] tabular-nums md:pl-0">
                                 {task.estimatedHours}h
                               </div>
 
-                              {/* Open Notion Side-Peek */}
+                              {/* Open Side-Peek */}
                               <div className="flex justify-end pl-8 md:pl-0">
                                 <button
                                   type="button"
                                   onClick={() => setActiveTaskId(task.id)}
-                                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1 text-[12px] font-medium text-muted transition hover:border-indigo-500/40 hover:text-[var(--text-main)] cursor-pointer"
+                                  className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-2.5 py-1 text-[12px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-control-border)] hover:text-[var(--t-text-strong)]"
                                 >
                                   <FileText
                                     className="h-3 w-3"
+                                    strokeWidth={1.5}
                                     aria-hidden="true"
                                   />
                                   <span>Open</span>
@@ -961,14 +992,15 @@ export function TasksWorkspace({
                       </ul>
                     )}
 
-                    {/* Notion-Style Inline Quick Add inside Ready/Blocked groups */}
+                    {/* Inline Quick Add inside Ready/Blocked groups */}
                     {statusKey !== 'done' && (
                       <form
                         onSubmit={(e) => void handleInlineAdd(e, statusKey)}
-                        className="flex items-center gap-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)]/30 px-5 py-2.5 sm:px-6"
+                        className="flex items-center gap-2.5 border-t border-[var(--t-hairline)] bg-[var(--t-surface-low)]/60 px-5 py-2.5 sm:px-6"
                       >
                         <Plus
-                          className="h-4 w-4 shrink-0 text-muted"
+                          className="h-4 w-4 shrink-0 text-[var(--t-text-muted)]"
+                          strokeWidth={1.5}
                           aria-hidden="true"
                         />
                         <input
@@ -981,14 +1013,14 @@ export function TasksWorkspace({
                               [statusKey]: e.target.value,
                             }))
                           }
-                          placeholder={`Quick add to ${meta.title} and press Enter…`}
-                          className="flex-1 border-0 bg-transparent py-1 text-[13.5px] text-[var(--text-main)] placeholder:text-muted focus:outline-none"
+                          placeholder={`Quick add to ${meta.title} and press Enter`}
+                          className="flex-1 border-0 bg-transparent py-1 text-[13px] text-[var(--t-text-strong)] placeholder:text-[var(--t-text-muted)] focus:outline-none"
                         />
                         {inlineDrafts[statusKey].trim().length >= 2 && (
                           <button
                             type="submit"
                             disabled={creatingInlineGroup === statusKey}
-                            className="rounded-full bg-[#18181b] px-3 py-1 text-[12px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                            className="cursor-pointer rounded-lg bg-[var(--t-primary)] px-3 py-1 text-[12px] font-medium text-[var(--t-on-primary)]"
                           >
                             Add
                           </button>
@@ -1021,24 +1053,24 @@ export function TasksWorkspace({
                   }}
                   onDragLeave={() => setDragOverColumn(null)}
                   onDrop={(e) => handleDropOnColumn(e, colStatus)}
-                  className={`bento-card flex flex-col justify-between rounded-[26px] p-4 transition-all sm:p-5 ${
+                  className={`flex flex-col justify-between rounded-2xl border bg-[var(--t-surface-card)] p-4 shadow-[var(--t-shadow-card)] transition-colors sm:p-5 ${
                     isDropTarget
-                      ? 'border-indigo-500 ring-2 ring-indigo-500/20'
-                      : ''
+                      ? 'border-[var(--t-accent)] ring-2 ring-[var(--t-accent)]/20'
+                      : 'border-[var(--t-hairline)]'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3.5">
+                    <div className="flex items-center justify-between gap-2 border-b border-[var(--t-hairline)] pb-3.5">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`inline-flex items-center gap-2 rounded-full px-3 py-1 text-[12.5px] font-semibold ${meta.pillClass}`}
+                          className={`home-font-mono inline-flex items-center gap-2 rounded-md px-2.5 py-0.5 text-[12px] font-medium ${meta.pillClass}`}
                         >
                           <span
                             className={`h-2 w-2 rounded-full ${meta.dotClass}`}
                           />
                           {meta.title}
                         </span>
-                        <span className="font-mono text-[12.5px] text-muted">
+                        <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
                           {colTasks.length}
                         </span>
                       </div>
@@ -1050,15 +1082,15 @@ export function TasksWorkspace({
                           setNewTaskOpen(true);
                         }}
                         aria-label={`Add task to ${meta.title}`}
-                        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:border-indigo-500/40 hover:text-[var(--text-main)] cursor-pointer"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-muted)] transition-colors hover:border-[var(--t-control-border)] hover:text-[var(--t-text-strong)]"
                       >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
+                        <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                       </button>
                     </div>
 
                     <div className="mt-4 space-y-3">
                       {colTasks.length === 0 ? (
-                        <div className="rounded-[20px] border border-dashed border-[var(--border-subtle)] px-4 py-8 text-center text-[13px] text-muted">
+                        <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-8 text-center text-[13px] text-[var(--t-text-muted)]">
                           Drag a task here or click + to add one.
                         </div>
                       ) : (
@@ -1088,11 +1120,11 @@ export function TasksWorkspace({
                                 setDragOverColumn(null);
                               }}
                               onClick={() => setActiveTaskId(task.id)}
-                              className="bg-subtle/75 group cursor-pointer rounded-[20px] border border-[var(--border-subtle)] p-4 transition-all hover:border-indigo-500/45 hover:shadow-md"
+                              className="group cursor-pointer rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 transition-colors hover:border-[var(--t-accent)]"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span
-                                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${prio.classes}`}
+                                  className={`home-font-mono rounded-md px-2 py-0.5 text-[11px] font-medium ${prio.classes}`}
                                 >
                                   {prio.label}
                                 </span>
@@ -1110,20 +1142,22 @@ export function TasksWorkspace({
                                   aria-label={
                                     isDone ? 'Reopen task' : 'Complete task'
                                   }
-                                  className={`flex h-6 w-6 items-center justify-center rounded-full border transition cursor-pointer ${
+                                  className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border transition-colors ${
                                     isDone
-                                      ? 'border-emerald-500 bg-emerald-500 text-white'
-                                      : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-muted hover:border-emerald-500 hover:text-emerald-500'
+                                      ? 'border-[var(--t-accent)] bg-[var(--t-accent)] text-[var(--t-on-accent)]'
+                                      : 'border-[var(--t-control-border)] bg-[var(--t-surface-card)] text-[var(--t-text-muted)] hover:border-[var(--t-accent)] hover:text-[var(--t-accent)]'
                                   }`}
                                 >
                                   {isDone ? (
                                     <Check
                                       className="h-3.5 w-3.5"
+                                      strokeWidth={2}
                                       aria-hidden="true"
                                     />
                                   ) : (
                                     <CheckCircle2
                                       className="h-3.5 w-3.5"
+                                      strokeWidth={1.5}
                                       aria-hidden="true"
                                     />
                                   )}
@@ -1131,56 +1165,59 @@ export function TasksWorkspace({
                               </div>
 
                               <h3
-                                className={`mt-2.5 text-[15px] font-semibold leading-snug ${
-                                  isDone ? 'text-muted line-through' : ''
+                                className={`mt-2.5 text-[15px] font-semibold leading-[1.4] ${
+                                  isDone
+                                    ? 'text-[var(--t-text-muted)] line-through'
+                                    : 'text-[var(--t-text-strong)]'
                                 }`}
                               >
                                 {task.title}
                               </h3>
 
                               {task.notes.trim() && (
-                                <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-muted">
+                                <p className="mt-1.5 line-clamp-2 text-[13px] leading-[1.55] text-[var(--t-text-secondary)]">
                                   {task.notes.trim()}
                                 </p>
                               )}
 
                               {checkTotal > 0 && (
                                 <div className="mt-3">
-                                  <div className="flex items-center justify-between text-[11.5px] text-muted">
+                                  <div className="flex items-center justify-between text-[12px] text-[var(--t-text-muted)]">
                                     <span>Progress</span>
-                                    <span className="font-mono">
+                                    <span className="home-font-mono tabular-nums">
                                       {checkDone}/{checkTotal} ({checkPct}%)
                                     </span>
                                   </div>
-                                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-card)]">
+                                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--t-surface-high)]">
                                     <div
-                                      className="h-full rounded-full bg-indigo-500 transition-all duration-300"
+                                      className="h-full rounded-full bg-[var(--t-accent)] transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
                                       style={{ width: `${checkPct}%` }}
                                     />
                                   </div>
                                 </div>
                               )}
 
-                              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3 text-[12px] text-muted">
-                                <span className="max-w-[160px] truncate font-medium text-[var(--text-main)]">
+                              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--t-hairline)] pt-3 text-[12px] text-[var(--t-text-muted)]">
+                                <span className="max-w-[160px] truncate font-medium text-[var(--t-text-strong)]">
                                   {task.projectTitle}
                                 </span>
 
-                                <div className="flex items-center gap-2 font-mono">
+                                <div className="home-font-mono flex items-center gap-2 tabular-nums">
                                   {task.dueDateIso && (
                                     <span
                                       className={
                                         due.isOverdue && !isDone
-                                          ? 'font-semibold text-rose-500'
+                                          ? 'font-semibold text-[var(--t-error)]'
                                           : ''
                                       }
                                     >
                                       {due.label}
                                     </span>
                                   )}
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)] px-2 py-0.5">
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-2 py-0.5">
                                     <Clock
                                       className="h-3 w-3"
+                                      strokeWidth={1.5}
                                       aria-hidden="true"
                                     />
                                     {task.estimatedHours}h
