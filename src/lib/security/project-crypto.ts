@@ -302,7 +302,7 @@ export function decryptJsonField<T>(
 ): T {
   if (!hasEncryptedJsonMarker(value)) {
     // Legacy unencrypted JSONB object/array prior to backfill
-    return value;
+    return value as T;
   }
   if (!isEncryptedJsonEnvelope(value) || !isEncryptedString(value.v)) {
     throw new ProjectCryptoError(
