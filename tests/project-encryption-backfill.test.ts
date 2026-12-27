@@ -20,8 +20,10 @@ import {
   verifyProjectDocument,
 } from "../src/lib/security/integrity";
 import {
+  ProjectCryptoError,
   decryptBriefVersionFields,
   decryptClarificationLinkFields,
+  decryptJsonField,
   decryptProjectDocumentFields,
   encryptBriefVersionFields,
   encryptClarificationLinkFields,
@@ -144,6 +146,35 @@ test("processLegacySealedVersionForBackfill seals unsealed plaintext, skips encr
   assert.equal(skippedPlan.updates, null);
   assert.equal(skippedPlan.sealedMissing, false);
   assert.equal(skippedPlan.tampered, false);
+
+  // 5. Already-encrypted v1 row with diffJson === null -> idempotent skip
+  const v1Encrypted = encryptBriefVersionFields("ver-v1-done", "proj-1", {
+    snapshotJson: snapshot,
+    diffJson: null,
+  });
+  const skippedNullDiffPlan = processLegacySealedVersionForBackfill({
+    id: "ver-v1-done",
+    projectId: "proj-1",
+    versionNumber: 1,
+    sourceType: "initial_analysis",
+    snapshotJson: v1Encrypted.snapshotJson as typeof snapshot,
+    diffJson: null,
+    integritySig: validSig,
+    createdAt: now,
+  });
+  assert.equal(skippedNullDiffPlan.updates, null);
+  assert.equal(skippedNullDiffPlan.sealedMissing, false);
+  assert.equal(skippedNullDiffPlan.tampered, false);
+
+  // 6. Malformed __br_enc envelope with non-string v fails closed
+  assert.throws(
+    () =>
+      decryptJsonField(
+        { __br_enc: "v1", v: null } as unknown as Record<string, unknown>,
+        "briefready:aad:v1|brief_versions|snapshot_json|ver-bad|proj-1",
+      ),
+    (err) => err instanceof ProjectCryptoError && err.code === "PROJECT_DECRYPTION_FAILED",
+  );
 });
 
 test("processLegacySealedLinkForBackfill seals unsealed, preserves tampered sig, and skips encrypted links", () => {

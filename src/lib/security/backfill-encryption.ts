@@ -104,7 +104,8 @@ export function processLegacySealedVersionForBackfill(
   row: BriefVersion,
 ): SealedBackfillPlan<Partial<typeof briefVersions.$inferInsert>> {
   const snapshotEncrypted = isEncryptedJsonEnvelope(row.snapshotJson);
-  const diffEncrypted = isEncryptedJsonEnvelope(row.diffJson);
+  const diffEncrypted =
+    row.diffJson === null || isEncryptedJsonEnvelope(row.diffJson);
 
   if (snapshotEncrypted && diffEncrypted) {
     return { updates: null, sealedMissing: false, tampered: false };

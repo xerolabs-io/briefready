@@ -171,6 +171,15 @@ export function isEncryptedString(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith(ENC_PREFIX);
 }
 
+function hasEncryptedJsonMarker(value: unknown): boolean {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    Object.prototype.hasOwnProperty.call(value, '__br_enc')
+  );
+}
+
 export function isEncryptedJsonEnvelope(
   value: unknown,
 ): value is EncryptedJsonEnvelope {
@@ -291,11 +300,11 @@ export function decryptJsonField<T>(
   value: T | EncryptedJsonEnvelope,
   aad: string,
 ): T {
-  if (!isEncryptedJsonEnvelope(value)) {
+  if (!hasEncryptedJsonMarker(value)) {
     // Legacy unencrypted JSONB object/array prior to backfill
     return value;
   }
-  if (!isEncryptedString(value.v)) {
+  if (!isEncryptedJsonEnvelope(value) || !isEncryptedString(value.v)) {
     throw new ProjectCryptoError(
       'PROJECT_DECRYPTION_FAILED',
       'Malformed encrypted JSON envelope payload.',
