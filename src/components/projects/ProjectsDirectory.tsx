@@ -15,7 +15,6 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type MouseEvent } from 'react';
-import { SpotlightCard } from '@/components/SpotlightCard';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
 import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
 import { signedFetch } from '@/lib/security/signed-fetch';
@@ -74,7 +73,8 @@ function getStatusPill(project: ProjectCardItem): {
   if (project.triageStatus === 'completed') {
     return {
       label: 'Completed',
-      classes: 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300',
+      classes:
+        'border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-secondary)]',
     };
   }
   if (
@@ -83,18 +83,18 @@ function getStatusPill(project: ProjectCardItem): {
   ) {
     return {
       label: 'Ready to build',
-      classes: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+      classes: 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]',
     };
   }
   if (project.activeLinkToken) {
     return {
       label: 'Awaiting reply',
-      classes: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300',
+      classes: 'bg-[var(--t-accent-soft)] text-[var(--t-on-accent-soft)]',
     };
   }
   return {
     label: 'Needs details',
-    classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+    classes: 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]',
   };
 }
 
@@ -194,15 +194,15 @@ export function ProjectsDirectory({
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="home-enter space-y-6">
       {/* Header & Controls Card */}
-      <section className="bento-card rounded-[28px] p-6 sm:p-8">
-        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-          <div>
-            <h1 className="text-[28px] font-semibold tracking-tight sm:text-[34px]">
+      <section className="flex flex-col gap-6 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-8">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-2">
+            <h1 className="home-font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] sm:text-[32px]">
               My Projects
             </h1>
-            <p className="mt-1.5 max-w-2xl text-[15px] leading-relaxed text-muted">
+            <p className="max-w-2xl text-[15px] leading-[1.6] text-[var(--t-text-secondary)] text-pretty">
               Each client brief lives in its own project space. Select any
               project to review details, chat with the assistant, or inspect
               client Q&amp;A.
@@ -212,15 +212,19 @@ export function ProjectsDirectory({
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 self-start rounded-full bg-[#18181b] px-6 py-2.5 text-[14px] font-semibold text-white transition hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#0b0b0f] lg:self-auto cursor-pointer"
+            className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-2 self-start rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[14px] font-medium text-[var(--t-on-primary)] transition-colors duration-150 hover:bg-[var(--t-primary-hover)] active:scale-[0.98] lg:self-auto"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             <span>New Project</span>
           </button>
         </div>
 
-        <div className="mt-6 flex flex-col justify-between gap-3 border-t border-[var(--border-subtle)] pt-5 sm:flex-row sm:items-center">
-          <div className="bg-subtle inline-flex flex-wrap items-center gap-1 self-start rounded-full border border-[var(--border-subtle)] p-1">
+        <div className="flex flex-col justify-between gap-3 border-t border-[var(--t-hairline)] pt-5 md:flex-row md:items-center">
+          <div
+            role="group"
+            aria-label="Filter projects by status"
+            className="inline-flex flex-wrap items-center gap-1 self-start rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-1"
+          >
             {(
               [
                 { id: 'all', label: 'All Projects' },
@@ -228,26 +232,31 @@ export function ProjectsDirectory({
                 { id: 'ready_to_build', label: 'Ready to Build' },
                 { id: 'completed', label: 'Completed' },
               ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`rounded-full px-4 py-1.5 text-[13px] font-medium transition-all cursor-pointer ${
-                  statusFilter === tab.id
-                    ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
-                    : 'text-muted hover:text-[var(--text-main)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+            ).map((tab) => {
+              const isActive = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`min-h-8 cursor-pointer rounded-lg px-3 py-1 text-[13px] font-medium transition-colors duration-150 ${
+                    isActive
+                      ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                      : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
 
-          <search className="w-full sm:w-auto">
+          <search className="w-full md:w-72">
             <div className="relative">
               <Search
-                className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2 text-muted"
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--t-text-muted)]"
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
               <input
@@ -255,8 +264,8 @@ export function ProjectsDirectory({
                 aria-label="Search projects"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search project or client…"
-                className="bg-subtle min-h-10 w-full rounded-full border border-[var(--border-subtle)] pr-4 pl-10 text-[13.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/40 sm:w-64"
+                placeholder="Search project or client"
+                className="min-h-10 w-full rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] pr-4 pl-10 text-[13px] text-[var(--t-text-strong)] placeholder:text-[var(--t-text-muted)] transition-colors duration-150 focus:border-[var(--t-accent)] focus:outline-none"
               />
             </div>
           </search>
@@ -265,17 +274,17 @@ export function ProjectsDirectory({
         {notice && (
           <div
             role={notice.type === 'error' ? 'alert' : 'status'}
-            className={`mt-4 flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-[13.5px] font-medium ${
+            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[13px] font-medium ${
               notice.type === 'error'
-                ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300'
-                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                ? 'border-[var(--t-error)]/30 bg-[var(--t-error-bg)] text-[var(--t-on-error-bg)]'
+                : 'border-[var(--t-success)]/30 bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]'
             }`}
           >
             <span>{notice.text}</span>
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="underline cursor-pointer"
+              className="cursor-pointer underline"
             >
               Dismiss
             </button>
@@ -283,18 +292,22 @@ export function ProjectsDirectory({
         )}
       </section>
 
-      {/* Rectangular Project Cards Grid */}
+      {/* Project Cards Grid */}
       {visibleProjects.length === 0 ? (
-        <section className="bento-card rounded-[28px] p-10 text-center sm:p-14">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/12 text-indigo-500">
-            <FolderPlus className="h-6 w-6" aria-hidden="true" />
+        <section className="rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-10 text-center shadow-[var(--t-shadow-card)] sm:p-14">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-accent)]">
+            <FolderPlus
+              className="h-5 w-5"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
           </div>
-          <h2 className="mt-4 text-[20px] font-semibold tracking-tight">
+          <h2 className="home-font-display mt-4 text-[20px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]">
             {projects.length === 0
               ? 'No client projects yet'
               : 'No matching projects'}
           </h2>
-          <p className="mx-auto mt-1.5 max-w-md text-[14px] text-muted">
+          <p className="mx-auto mt-2 max-w-md text-[14px] leading-[1.6] text-[var(--t-text-secondary)]">
             {projects.length === 0
               ? 'Create your first project from a client message to track requirements, questions, and tasks.'
               : 'Try clearing your search or switching status filters to see other projects.'}
@@ -308,7 +321,7 @@ export function ProjectsDirectory({
                   setSearchQuery('');
                   setStatusFilter('all');
                 }}
-                className="rounded-full border border-[var(--border-subtle)] px-5 py-2.5 text-[13.5px] font-medium transition hover:bg-[var(--bg-subtle)] cursor-pointer"
+                className="min-h-10 cursor-pointer rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-2 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-control-border)]"
               >
                 Clear filters
               </button>
@@ -316,15 +329,15 @@ export function ProjectsDirectory({
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="inline-flex items-center gap-2 rounded-full bg-[#18181b] px-6 py-2.5 text-[13.5px] font-semibold text-white transition hover:opacity-90 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>New Project</span>
             </button>
           </div>
         </section>
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 sm:gap-5">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
           {visibleProjects.map((project) => {
             const pill = getStatusPill(project);
             const totalItems = project.confirmedCount + project.unresolvedCount;
@@ -333,25 +346,23 @@ export function ProjectsDirectory({
               : 100;
 
             return (
-              <SpotlightCard
+              <article
                 key={project.id}
-                className="bento-card group flex flex-col justify-between rounded-[26px] p-6 transition-all duration-200 hover:-translate-y-0.5 hover:border-indigo-500/40"
+                onClick={() => router.push(`/projects/${project.id}`)}
+                className="group flex h-full cursor-pointer flex-col justify-between gap-5 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] transition-colors duration-150 hover:border-[var(--t-accent)]"
               >
-                <div
-                  onClick={() => router.push(`/projects/${project.id}`)}
-                  className="relative z-10 cursor-pointer"
-                >
+                <div className="flex flex-1 flex-col gap-5">
                   {/* Card Top Meta Row */}
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="bg-subtle flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] text-[13px] font-semibold text-muted">
+                      <span className="home-font-mono flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[12px] font-medium text-[var(--t-text-strong)]">
                         {getInitials(project.clientName)}
                       </span>
                       <div className="min-w-0">
-                        <p className="truncate text-[14px] font-medium">
+                        <p className="truncate text-[14px] font-medium leading-[1.35] text-[var(--t-text-strong)]">
                           {project.clientName}
                         </p>
-                        <p className="text-[12px] text-muted">
+                        <p className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
                           Updated{' '}
                           {formatRelativeTime(
                             project.updatedAtIso,
@@ -363,7 +374,7 @@ export function ProjectsDirectory({
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       <span
-                        className={`rounded-full px-3 py-1 text-[12px] font-medium ${pill.classes}`}
+                        className={`home-font-mono rounded-md px-2.5 py-0.5 text-[12px] font-medium ${pill.classes}`}
                       >
                         {pill.label}
                       </span>
@@ -374,67 +385,80 @@ export function ProjectsDirectory({
                         }
                         disabled={deletingId === project.id}
                         aria-label={`Delete ${project.title}`}
-                        className="flex h-8 w-8 items-center justify-center rounded-full text-muted transition hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-50 cursor-pointer"
+                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--t-text-muted)] transition-colors hover:bg-[var(--t-error-bg)] hover:text-[var(--t-error)] disabled:opacity-50"
                       >
                         {deletingId === project.id ? (
                           <Loader2
-                            className="h-3.5 w-3.5 animate-spin"
+                            className="h-4 w-4 animate-spin"
+                            strokeWidth={1.5}
                             aria-hidden="true"
                           />
                         ) : (
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Trash2
+                            className="h-4 w-4"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
                         )}
                       </button>
                     </div>
                   </div>
 
                   {/* Title & Brief Summary */}
-                  <div className="mt-5">
+                  <div className="flex flex-1 flex-col gap-2">
                     <Link
                       href={`/projects/${project.id}`}
                       onClick={(e) => e.stopPropagation()}
-                      className="block text-[19px] font-semibold leading-snug tracking-tight transition-colors group-hover:text-indigo-500"
+                      className="home-font-display block text-[18px] font-semibold leading-[1.35] tracking-[-0.015em] text-[var(--t-text-strong)] transition-colors group-hover:text-[var(--t-accent)]"
                     >
                       {project.title}
                     </Link>
                     {project.summary && (
-                      <p className="mt-2 line-clamp-2 text-[14px] leading-relaxed text-muted">
+                      <p className="line-clamp-2 text-[14px] leading-[1.55] text-[var(--t-text-secondary)]">
                         {project.summary}
                       </p>
                     )}
                   </div>
 
-                  {/* Timeline & Budget Rectangular Sub-Boxes */}
-                  <div className="mt-5 grid grid-cols-2 gap-2.5">
-                    <div className="bg-subtle/60 rounded-2xl border border-[var(--border-subtle)] px-3.5 py-2.5">
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted">
-                        <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                  {/* Timeline & Budget Sub-Boxes */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-3">
+                      <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--t-text-muted)]">
+                        <Calendar
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
                         <span>Timeline</span>
                       </div>
-                      <p className="mt-1 truncate text-[13px] font-medium">
+                      <p className="mt-1 truncate text-[13px] font-medium text-[var(--t-text-strong)]">
                         {project.deadlineText}
                       </p>
                     </div>
 
-                    <div className="bg-subtle/60 rounded-2xl border border-[var(--border-subtle)] px-3.5 py-2.5">
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-muted">
-                        <Wallet className="h-3.5 w-3.5" aria-hidden="true" />
+                    <div className="rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-3">
+                      <div className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--t-text-muted)]">
+                        <Wallet
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.5}
+                          aria-hidden="true"
+                        />
                         <span>Budget</span>
                       </div>
-                      <p className="mt-1 truncate text-[13px] font-medium">
+                      <p className="mt-1 truncate text-[13px] font-medium text-[var(--t-text-strong)]">
                         {project.budgetText}
                       </p>
                     </div>
                   </div>
 
                   {/* Brief Progress Bar */}
-                  <div className="mt-5 space-y-2">
-                    <div className="flex items-center justify-between text-[12.5px]">
-                      <span className="text-muted">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="home-font-mono text-[var(--t-text-muted)] tabular-nums">
                         {project.confirmedCount} of {totalItems} details
                         confirmed
                       </span>
-                      <span className="font-medium">
+                      <span className="home-font-mono font-medium text-[var(--t-text-strong)] tabular-nums">
                         {project.totalTasks} task
                         {project.totalTasks === 1 ? '' : 's'}
                         {project.estimatedHoursMax
@@ -442,14 +466,14 @@ export function ProjectsDirectory({
                           : ''}
                       </span>
                     </div>
-                    <div className="bg-subtle h-2 w-full overflow-hidden rounded-full">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--t-surface-high)]">
                       <div
-                        className={`h-full rounded-full transition-all ${
+                        className={`h-full rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                           clarityPct >= 80
-                            ? 'bg-emerald-500'
+                            ? 'bg-[var(--t-success)]'
                             : clarityPct >= 50
-                              ? 'bg-indigo-500'
-                              : 'bg-amber-500'
+                              ? 'bg-[var(--t-accent)]'
+                              : 'bg-[var(--t-warning)]'
                         }`}
                         style={{ width: `${clarityPct}%` }}
                       />
@@ -458,32 +482,37 @@ export function ProjectsDirectory({
                 </div>
 
                 {/* Card Footer */}
-                <div className="relative z-10 mt-5 flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
+                <div className="flex min-h-9 items-center justify-between gap-3 border-t border-[var(--t-hairline)] pt-4">
                   {project.activeLinkToken ? (
                     <button
                       type="button"
                       onClick={(e) =>
                         handleCopyLink(e, project.activeLinkToken!)
                       }
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-3.5 py-1.5 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-control-border)]"
                     >
                       {copiedToken === project.activeLinkToken ? (
                         <>
                           <Check
-                            className="h-3.5 w-3.5 text-emerald-500"
+                            className="h-3.5 w-3.5 text-[var(--t-success)]"
+                            strokeWidth={1.5}
                             aria-hidden="true"
                           />
                           <span>Copied link</span>
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <Copy
+                            className="h-3.5 w-3.5 text-[var(--t-text-muted)]"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
                           <span>Copy client link</span>
                         </>
                       )}
                     </button>
                   ) : (
-                    <span className="text-[13px] text-muted">
+                    <span className="text-[13px] text-[var(--t-text-muted)] tabular-nums">
                       {project.hasSubmittedReply
                         ? 'Client replied'
                         : project.unresolvedCount === 0
@@ -494,13 +523,18 @@ export function ProjectsDirectory({
 
                   <Link
                     href={`/projects/${project.id}`}
-                    className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-indigo-500 hover:underline"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--t-accent)] hover:underline"
                   >
                     <span>Open Project</span>
-                    <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                    <ArrowUpRight
+                      className="h-4 w-4"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
                   </Link>
                 </div>
-              </SpotlightCard>
+              </article>
             );
           })}
         </div>

@@ -366,8 +366,8 @@ html.dark .subtle-scrollbar::-webkit-scrollbar-thumb:hover {
   border-color: var(--t-control-border, var(--border-subtle));
 }
 
-/* Scoped editorial-technical tokens & theme (root / homepage + /dashboard) */
-html:has(.home-page-shell, .dashboard-page-shell) {
+/* Scoped editorial-technical tokens & theme (root / homepage + /dashboard + /projects) */
+html:has(.home-page-shell, .dashboard-page-shell, .projects-page-shell) {
   color-scheme: light;
   --t-bg: #f8f9fb;
   --t-surface-low: #f1f3f6;
@@ -411,7 +411,7 @@ html:has(.home-page-shell, .dashboard-page-shell) {
   --nav-accent: var(--t-accent);
 }
 
-html.dark:has(.home-page-shell, .dashboard-page-shell) {
+html.dark:has(.home-page-shell, .dashboard-page-shell, .projects-page-shell) {
   color-scheme: dark;
   --t-bg: #101415;
   --t-surface-low: #171b1d;
@@ -456,7 +456,8 @@ html.dark:has(.home-page-shell, .dashboard-page-shell) {
 }
 
 .home-page-shell,
-.dashboard-page-shell {
+.dashboard-page-shell,
+.projects-page-shell {
   background-color: var(--t-bg);
   color: var(--t-text);
   font-family: var(--font-geist), var(--font-jakarta), system-ui, sans-serif;
@@ -466,7 +467,8 @@ html.dark:has(.home-page-shell, .dashboard-page-shell) {
 }
 
 .home-page-shell ::selection,
-.dashboard-page-shell ::selection {
+.dashboard-page-shell ::selection,
+.projects-page-shell ::selection {
   background-color: var(--t-accent-soft);
   color: var(--t-on-accent-soft);
 }
@@ -541,7 +543,8 @@ html.dark:has(.home-page-shell, .dashboard-page-shell) {
 }
 
 .home-page-shell :where(a:any-link, button, input, textarea, select):focus-visible,
-.dashboard-page-shell :where(a:any-link, button, input, textarea, select):focus-visible {
+.dashboard-page-shell :where(a:any-link, button, input, textarea, select):focus-visible,
+.projects-page-shell :where(a:any-link, button, input, textarea, select):focus-visible {
   outline: 2px solid var(--t-accent);
   outline-offset: 2px;
 }
@@ -569,8 +572,8 @@ html.dark:has(.home-page-shell, .dashboard-page-shell) {
 }
 
 @media (forced-colors: active) {
-  :is(.home-page-shell, .dashboard-page-shell) [aria-current="page"],
-  :is(.home-page-shell, .dashboard-page-shell) [aria-selected="true"] {
+  :is(.home-page-shell, .dashboard-page-shell, .projects-page-shell) [aria-current="page"],
+  :is(.home-page-shell, .dashboard-page-shell, .projects-page-shell) [aria-selected="true"] {
     outline: 2px solid Highlight;
   }
 }
