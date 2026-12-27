@@ -1,7 +1,12 @@
 import { auth, clerkClient, currentUser } from '@clerk/nextjs/server';
 import { and, eq, gt } from 'drizzle-orm';
+import { io } from 'next/cache';
 import { cookies } from 'next/headers';
-import { getDb, isDatabaseConfigured } from '@/db';
+import {
+  getReadDb,
+  isDatabaseConfigured,
+  toSerializableDatabaseError,
+} from '@/db';
 import { workspaces, type Workspace } from '@/db/schema';
 import { hasClerkServerConfig } from '@/lib/clerk-config';
 import { DEMO_COOKIE_NAME, verifyDemoCookieValue } from '@/lib/demo-cookie';
@@ -44,7 +49,10 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
     return null;
   }
 
-  const db = getDb();
+  // Stop Next.js Cache Components / Partial Prefetching before Clerk/DB WebSocket crypto runs.
+  await io();
+
+  const db = getReadDb();
 
   if (hasClerkServerConfig()) {
     const { userId, sessionId } = await auth();
@@ -53,65 +61,70 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
       const resolvedSessionId = sessionId ?? `clerk-sess:${userId}`;
       const actorScope = `clerk:${userId}`;
 
-      const [existing] = await db
-        .select()
-        .from(workspaces)
-        .where(eq(workspaces.clerkUserId, userId))
-        .limit(1);
+      try {
+        const [existing] = await db
+          .select()
+          .from(workspaces)
+          .where(eq(workspaces.clerkUserId, userId))
+          .limit(1);
 
-      if (existing) {
+        if (existing) {
+          return {
+            workspace: existing,
+            mode: 'clerk',
+            userId,
+            sessionId: resolvedSessionId,
+            actorScope,
+            sessionCreatedAtMs: null,
+          };
+        }
+
+        const clerkProfile = await currentUser();
+        const email =
+          clerkProfile?.primaryEmailAddress?.emailAddress ??
+          clerkProfile?.emailAddresses[0]?.emailAddress ??
+          null;
+        const displayName =
+          [clerkProfile?.firstName, clerkProfile?.lastName]
+            .filter(Boolean)
+            .join(' ')
+            .trim() ||
+          clerkProfile?.username ||
+          email?.split('@')[0] ||
+          'Freelancer';
+
+        const [created] = await db
+          .insert(workspaces)
+          .values({
+            id: newId(),
+            clerkUserId: userId,
+            isDemo: false,
+            email,
+            displayName,
+            weeklyCapacityHours: 40,
+          })
+          .onConflictDoUpdate({
+            target: workspaces.clerkUserId,
+            set: {
+              email,
+              displayName,
+              updatedAt: new Date(),
+            },
+          })
+          .returning();
+
         return {
-          workspace: existing,
+          workspace: created,
           mode: 'clerk',
           userId,
           sessionId: resolvedSessionId,
           actorScope,
           sessionCreatedAtMs: null,
         };
+      } catch (error) {
+        console.error('Failed to resolve Clerk workspace in PostgreSQL:', error);
+        throw toSerializableDatabaseError(error);
       }
-
-      const clerkProfile = await currentUser();
-      const email =
-        clerkProfile?.primaryEmailAddress?.emailAddress ??
-        clerkProfile?.emailAddresses[0]?.emailAddress ??
-        null;
-      const displayName =
-        [clerkProfile?.firstName, clerkProfile?.lastName]
-          .filter(Boolean)
-          .join(' ')
-          .trim() ||
-        clerkProfile?.username ||
-        email?.split('@')[0] ||
-        'Freelancer';
-
-      const [created] = await db
-        .insert(workspaces)
-        .values({
-          id: newId(),
-          clerkUserId: userId,
-          isDemo: false,
-          email,
-          displayName,
-          weeklyCapacityHours: 40,
-        })
-        .onConflictDoUpdate({
-          target: workspaces.clerkUserId,
-          set: {
-            email,
-            displayName,
-            updatedAt: new Date(),
-          },
-        })
-        .returning();
-
-      return {
-        workspace: created,
-        mode: 'clerk',
-        userId,
-        sessionId: resolvedSessionId,
-        actorScope,
-        sessionCreatedAtMs: null,
-      };
     }
   }
 
@@ -123,17 +136,23 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
     return null;
   }
 
-  const [demoWorkspace] = await db
-    .select()
-    .from(workspaces)
-    .where(
-      and(
-        eq(workspaces.demoSessionId, verifiedDemo.demoSessionId),
-        eq(workspaces.isDemo, true),
-        gt(workspaces.demoExpiresAt, new Date()),
-      ),
-    )
-    .limit(1);
+  let demoWorkspace: Workspace | undefined;
+  try {
+    [demoWorkspace] = await db
+      .select()
+      .from(workspaces)
+      .where(
+        and(
+          eq(workspaces.demoSessionId, verifiedDemo.demoSessionId),
+          eq(workspaces.isDemo, true),
+          gt(workspaces.demoExpiresAt, new Date()),
+        ),
+      )
+      .limit(1);
+  } catch (error) {
+    console.error('Failed to resolve demo workspace in PostgreSQL:', error);
+    throw toSerializableDatabaseError(error);
+  }
 
   if (!demoWorkspace) {
     return null;

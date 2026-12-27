@@ -1,21 +1,31 @@
-import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
+import { clerkMiddleware } from '@clerk/nextjs/server';
 import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
 import { hasClerkServerConfig } from '@/lib/clerk-config';
 import { DEMO_COOKIE_NAME, verifyDemoCookieValue } from '@/lib/demo-cookie';
 
-const isProtectedPage = createRouteMatcher([
-  '/dashboard(.*)',
-  '/projects(.*)',
-  '/tasks(.*)',
-]);
-const isProtectedApi = createRouteMatcher([
-  '/api/workspace(.*)',
-  '/api/projects(.*)',
-  '/api/tasks(.*)',
-  '/api/notes(.*)',
-  '/api/security(.*)',
+const PROTECTED_PAGE_PREFIXES = ['/dashboard', '/projects', '/tasks'];
+const PROTECTED_API_PREFIXES = [
+  '/api/workspace',
+  '/api/projects',
+  '/api/tasks',
+  '/api/notes',
+  '/api/security',
   '/api/workers/retry',
-]);
+];
+
+function matchesAnyPrefix(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
+function isProtectedPage(req: NextRequest): boolean {
+  return matchesAnyPrefix(req.nextUrl.pathname, PROTECTED_PAGE_PREFIXES);
+}
+
+function isProtectedApi(req: NextRequest): boolean {
+  return matchesAnyPrefix(req.nextUrl.pathname, PROTECTED_API_PREFIXES);
+}
 
 async function hasValidDemoCookie(req: NextRequest): Promise<boolean> {
   const token = req.cookies.get(DEMO_COOKIE_NAME)?.value;

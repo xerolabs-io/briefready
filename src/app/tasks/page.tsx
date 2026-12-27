@@ -12,7 +12,7 @@ import type {
   WorkspaceNoteRow,
   WorkspaceTaskRow,
 } from '@/components/tasks/types';
-import { getDb } from '@/db';
+import { getReadDb } from '@/db';
 import {
   clarificationLinks,
   projects,
@@ -36,7 +36,7 @@ async function TasksContent() {
     redirect('/sign-in');
   }
 
-  const db = getDb();
+  const db = getReadDb();
   const [rawProjects, workspaceTasks, notesRows] = await Promise.all([
     db
       .select()

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
+import { io } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import { DemoBannerActions } from '@/components/DemoBannerActions';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { ProjectRoom } from '@/components/project/ProjectRoom';
-import { getDb } from '@/db';
+import { getReadDb } from '@/db';
 import {
   briefItems,
   briefVersions,
@@ -46,6 +47,7 @@ async function ProjectDetailContent({
 }: {
   paramsPromise: Promise<{ id: string }>;
 }) {
+  await io();
   const ctx = await getWorkspaceContext();
   if (!ctx) {
     redirect('/sign-in');
@@ -56,7 +58,7 @@ async function ProjectDetailContent({
     notFound();
   }
 
-  const db = getDb();
+  const db = getReadDb();
   const [rawProject] = await db
     .select()
     .from(projects)

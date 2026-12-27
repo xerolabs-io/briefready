@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { asc, desc, eq, inArray } from 'drizzle-orm';
+import { io } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { DemoBannerActions } from '@/components/DemoBannerActions';
@@ -12,7 +13,7 @@ import {
   type DashboardProjectSummary,
   type DashboardTaskItem,
 } from '@/components/dashboard/DashboardOverview';
-import { getDb } from '@/db';
+import { getReadDb, toSerializableDatabaseError } from '@/db';
 import {
   activityEvents,
   briefItems,
@@ -45,60 +46,75 @@ function sanitizeActivityText(text: string): string {
 }
 
 async function DashboardContent() {
+  await io();
   const ctx = await getWorkspaceContext();
   if (!ctx) {
     redirect('/sign-in');
   }
 
-  const db = getDb();
+  const db = getReadDb();
 
-  const [rawProjects, workspaceTasks, recentEvents] = await Promise.all([
-    db
-      .select()
-      .from(projects)
-      .where(eq(projects.workspaceId, ctx.workspace.id))
-      .orderBy(desc(projects.priorityScore), desc(projects.createdAt)),
-    db
-      .select()
-      .from(tasks)
-      .where(eq(tasks.workspaceId, ctx.workspace.id))
-      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
-    db
-      .select()
-      .from(activityEvents)
-      .where(eq(activityEvents.workspaceId, ctx.workspace.id))
-      .orderBy(desc(activityEvents.createdAt))
-      .limit(12),
-  ]);
+  let rawProjects;
+  let workspaceTasks;
+  let recentEvents;
+  let rawItems;
+  let rawLinks;
+  let rawLinkQuestions;
+  try {
+    [rawProjects, workspaceTasks, recentEvents] = await Promise.all([
+      db
+        .select()
+        .from(projects)
+        .where(eq(projects.workspaceId, ctx.workspace.id))
+        .orderBy(desc(projects.priorityScore), desc(projects.createdAt)),
+      db
+        .select()
+        .from(tasks)
+        .where(eq(tasks.workspaceId, ctx.workspace.id))
+        .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+      db
+        .select()
+        .from(activityEvents)
+        .where(eq(activityEvents.workspaceId, ctx.workspace.id))
+        .orderBy(desc(activityEvents.createdAt))
+        .limit(100),
+    ]);
+
+    const projectIdsForLinks = rawProjects.map((p) => p.id);
+
+    [rawItems, rawLinks] = projectIdsForLinks.length
+      ? await Promise.all([
+          db
+            .select()
+            .from(briefItems)
+            .where(inArray(briefItems.projectId, projectIdsForLinks)),
+          db
+            .select()
+            .from(clarificationLinks)
+            .where(inArray(clarificationLinks.projectId, projectIdsForLinks))
+            .orderBy(
+              desc(clarificationLinks.submittedAt),
+              desc(clarificationLinks.createdAt),
+            ),
+        ])
+      : [[], []];
+
+    const allLinkIds = rawLinks.map((l) => l.id);
+    rawLinkQuestions = allLinkIds.length
+      ? await db
+          .select()
+          .from(clarificationQuestions)
+          .where(inArray(clarificationQuestions.linkId, allLinkIds))
+          .orderBy(asc(clarificationQuestions.priorityOrder))
+      : [];
+  } catch (error) {
+    console.error('Dashboard database query failed:', error);
+    throw toSerializableDatabaseError(error);
+  }
 
   const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
-  const projectIds = workspaceProjects.map((p) => p.id);
-
-  const [rawItems, rawLinks] = projectIds.length
-    ? await Promise.all([
-        db
-          .select()
-          .from(briefItems)
-          .where(inArray(briefItems.projectId, projectIds)),
-        db
-          .select()
-          .from(clarificationLinks)
-          .where(inArray(clarificationLinks.projectId, projectIds))
-          .orderBy(desc(clarificationLinks.submittedAt), desc(clarificationLinks.createdAt)),
-      ])
-    : [[], []];
-
   const items = rawItems.map((i) => decryptBriefItemRow(i));
   const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
-
-  const allLinkIds = links.map((l) => l.id);
-  const rawLinkQuestions = allLinkIds.length
-    ? await db
-        .select()
-        .from(clarificationQuestions)
-        .where(inArray(clarificationQuestions.linkId, allLinkIds))
-        .orderBy(asc(clarificationQuestions.priorityOrder))
-    : [];
   const linkQuestions = rawLinkQuestions.map((q) =>
     decryptClarificationQuestionRow(q),
   );
@@ -210,9 +226,9 @@ async function DashboardContent() {
   return (
     <>
       {ctx.mode === 'demo' && (
-        <div className="bento-card flex flex-wrap items-center justify-between gap-3 rounded-[22px] px-5 py-3.5">
-          <p className="text-[13px] text-muted">
-            <strong className="font-semibold text-[var(--text-main)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-3">
+          <p className="text-[13.5px] text-[var(--t-text-secondary)]">
+            <strong className="font-semibold text-[var(--t-text-strong)]">
               Demo Mode:
             </strong>{' '}
             Previewing with sample client projects and live tools.
@@ -243,14 +259,14 @@ export default function DashboardPage() {
   const clerkEnabled = hasClerkPublicConfig();
 
   return (
-    <div className="min-h-screen p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto max-w-[1440px] space-y-3 sm:space-y-4">
+    <div className="dashboard-page-shell min-h-screen p-3 sm:p-4 lg:p-5">
+      <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-5">
         <SiteHeader clerkEnabled={clerkEnabled} activeRoute="dashboard" />
-        <main className="space-y-3 sm:space-y-4">
+        <main className="space-y-4 sm:space-y-5">
           <Suspense
             fallback={
-              <div className="bento-card flex min-h-64 items-center justify-center rounded-[28px] p-8">
-                <p className="text-[14px] font-medium text-muted">
+              <div className="flex min-h-64 items-center justify-center rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-8">
+                <p className="text-[14px] font-medium text-[var(--t-text-muted)]">
                   Loading workspace&hellip;
                 </p>
               </div>

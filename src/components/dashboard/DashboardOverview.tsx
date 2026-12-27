@@ -1,82 +1,50 @@
 'use client';
 
 import {
-  AlertCircle,
   ArrowRight,
-  ArrowUpRight,
   Briefcase,
   Check,
-  CheckCircle2,
   Clock,
-  Copy,
   FolderKanban,
-  Link2,
   ListChecks,
   Loader2,
   MessageSquare,
   Pencil,
   Plus,
-  ShieldCheck,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { SpotlightCard } from '@/components/SpotlightCard';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
-import { SecurityKeyModal } from '@/components/security/SecurityKeyModal';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import {
+  ActivityFeedList,
+  CardPaginationFooter,
+  ClientFeedList,
+  DashboardListDialog,
+} from './DashboardFeedSections';
+import {
+  buildClientFeedItems,
+  formatDueDate,
+  formatRelativeTime,
+  getInitials,
+  getProjectStatusLabel,
+  paginateItems,
+  type ClientFeedFilter,
+} from './dashboardPagination';
+import type {
+  DashboardActivityItem,
+  DashboardClientReply,
+  DashboardProjectSummary,
+  DashboardTaskItem,
+} from './types';
 
-export interface DashboardProjectSummary {
-  id: string;
-  title: string;
-  clientName: string;
-  triageStatus: string;
-  riskLevel: string;
-  priorityScore: number;
-  deadlineText: string;
-  budgetText: string;
-  estimatedHoursMin: number | null;
-  estimatedHoursMax: number | null;
-  isCommitted: boolean;
-  confirmedCount: number;
-  unresolvedCount: number;
-  activeLinkToken: string | null;
-  activeLinkQuestionCount: number;
-  updatedAtIso: string;
-}
-
-export interface DashboardActivityItem {
-  id: string;
-  projectId: string | null;
-  eventType: string;
-  title: string;
-  detail: string | null;
-  createdAtIso: string;
-}
-
-export interface DashboardTaskItem {
-  id: string;
-  projectId: string | null;
-  projectTitle: string;
-  title: string;
-  status: 'ready_to_start' | 'blocked_waiting_on_client' | 'done';
-  estimatedHours: number;
-  dueDateIso: string | null;
-}
-
-export interface DashboardClientReply {
-  linkId: string;
-  projectId: string;
-  projectTitle: string;
-  clientName: string;
-  clientNote: string | null;
-  submittedAtIso: string;
-  answers: Array<{
-    id: string;
-    questionText: string;
-    answerText: string | null;
-    answerClarity: string;
-  }>;
-}
+export type {
+  DashboardActivityItem,
+  DashboardClientReply,
+  DashboardProjectSummary,
+  DashboardTaskItem,
+};
 
 interface DashboardOverviewProps {
   workspaceName: string;
@@ -89,114 +57,12 @@ interface DashboardOverviewProps {
   renderedAtIso: string;
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'C';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
-function formatRelativeTime(iso: string, baselineIso: string): string {
-  const diffMs = Math.max(
-    0,
-    new Date(baselineIso).getTime() - new Date(iso).getTime(),
-  );
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
-
-function formatDueDate(iso: string | null, baselineIso: string): string {
-  if (!iso) return 'Flexible';
-  const diffDays = Math.ceil(
-    (new Date(iso).getTime() - new Date(baselineIso).getTime()) / 86_400_000,
-  );
-  if (diffDays <= 0) return 'Today';
-  if (diffDays === 1) return 'Tomorrow';
-  return `In ${diffDays} days`;
-}
-
-function getEventBadge(eventType: string): {
-  label: string;
-  classes: string;
-  icon: typeof CheckCircle2;
-  iconBg: string;
-} {
-  switch (eventType) {
-    case 'client_replied':
-      return {
-        label: 'Client replied',
-        classes: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
-        icon: CheckCircle2,
-        iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-      };
-    case 'task_completed':
-      return {
-        label: 'Completed',
-        classes: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
-        icon: CheckCircle2,
-        iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
-      };
-    case 'gaps_flagged':
-      return {
-        label: 'Needs details',
-        classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-        icon: AlertCircle,
-        iconBg: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-      };
-    case 'link_generated':
-      return {
-        label: 'Questions sent',
-        classes: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
-        icon: Link2,
-        iconBg: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
-      };
-    case 'scope_committed':
-    case 'version_updated':
-      return {
-        label: 'Updated',
-        classes: 'bg-sky-500/15 text-sky-600 dark:text-sky-300',
-        icon: Check,
-        iconBg: 'bg-sky-500/15 text-sky-600 dark:text-sky-400',
-      };
-    default:
-      return {
-        label: 'New',
-        classes: 'bg-zinc-500/15 text-zinc-700 dark:text-zinc-300',
-        icon: MessageSquare,
-        iconBg: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-300',
-      };
-  }
-}
-
-function getProjectStatusLabel(project: DashboardProjectSummary): {
-  label: string;
-  classes: string;
-} {
-  if (
-    project.triageStatus === 'ready_to_build' ||
-    project.triageStatus === 'in_progress'
-  ) {
-    return {
-      label: 'Ready to build',
-      classes: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
-    };
-  }
-  if (project.activeLinkToken) {
-    return {
-      label: 'Awaiting reply',
-      classes: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300',
-    };
-  }
-  return {
-    label: 'Needs details',
-    classes: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-  };
-}
+const CARD_UPDATES_PAGE_SIZE = 5;
+const DIALOG_UPDATES_PAGE_SIZE = 10;
+const CARD_TASKS_PAGE_SIZE = 5;
+const CARD_REPLIES_PAGE_SIZE = 3;
+const DIALOG_REPLIES_PAGE_SIZE = 6;
+const CARD_PROJECTS_PAGE_SIZE = 4;
 
 export function DashboardOverview({
   workspaceName,
@@ -209,12 +75,23 @@ export function DashboardOverview({
   renderedAtIso,
 }: DashboardOverviewProps) {
   const [modalOpen, setModalOpen] = useState(false);
-  const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [taskFilter, setTaskFilter] = useState<'all' | 'ready' | 'waiting'>(
     'all',
   );
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [batchNotice, setBatchNotice] = useState<string | null>(null);
+
+  const [updatesPage, setUpdatesPage] = useState(1);
+  const [tasksPage, setTasksPage] = useState(1);
+  const [repliesPage, setRepliesPage] = useState(1);
+  const [projectsPage, setProjectsPage] = useState(1);
+
+  const [updatesDialogOpen, setUpdatesDialogOpen] = useState(false);
+  const [updatesDialogPage, setUpdatesDialogPage] = useState(1);
+  const [repliesDialogOpen, setRepliesDialogOpen] = useState(false);
+  const [repliesDialogFilter, setRepliesDialogFilter] =
+    useState<ClientFeedFilter>('all');
+  const [repliesDialogPage, setRepliesDialogPage] = useState(1);
 
   const [capacityOverride, setCapacityOverride] = useState<number | null>(null);
   const weeklyCapacity = capacityOverride ?? initialCapacity;
@@ -274,16 +151,73 @@ export function DashboardOverview({
     [taskItems],
   );
 
-  const displayedTasks = useMemo(() => {
-    const filtered = openTasks.filter((t) => {
-      if (taskFilter === 'ready') return t.status === 'ready_to_start';
-      if (taskFilter === 'waiting') {
-        return t.status === 'blocked_waiting_on_client';
-      }
-      return true;
-    });
-    return filtered.slice(0, 5);
-  }, [openTasks, taskFilter]);
+  const filteredTasks = useMemo(
+    () =>
+      openTasks.filter((t) => {
+        if (taskFilter === 'ready') return t.status === 'ready_to_start';
+        if (taskFilter === 'waiting') {
+          return t.status === 'blocked_waiting_on_client';
+        }
+        return true;
+      }),
+    [openTasks, taskFilter],
+  );
+
+  const paginatedTasks = useMemo(
+    () => paginateItems(filteredTasks, tasksPage, CARD_TASKS_PAGE_SIZE),
+    [filteredTasks, tasksPage],
+  );
+
+  const paginatedUpdates = useMemo(
+    () => paginateItems(activities, updatesPage, CARD_UPDATES_PAGE_SIZE),
+    [activities, updatesPage],
+  );
+
+  const paginatedUpdatesDialog = useMemo(
+    () => paginateItems(activities, updatesDialogPage, DIALOG_UPDATES_PAGE_SIZE),
+    [activities, updatesDialogPage],
+  );
+
+  const allClientFeedItems = useMemo(
+    () => buildClientFeedItems(clientReplies, pendingReplyProjects, 'all'),
+    [clientReplies, pendingReplyProjects],
+  );
+
+  const paginatedRepliesCard = useMemo(
+    () =>
+      paginateItems(allClientFeedItems, repliesPage, CARD_REPLIES_PAGE_SIZE),
+    [allClientFeedItems, repliesPage],
+  );
+
+  const filteredClientDialogItems = useMemo(
+    () =>
+      buildClientFeedItems(
+        clientReplies,
+        pendingReplyProjects,
+        repliesDialogFilter,
+      ),
+    [clientReplies, pendingReplyProjects, repliesDialogFilter],
+  );
+
+  const paginatedRepliesDialog = useMemo(
+    () =>
+      paginateItems(
+        filteredClientDialogItems,
+        repliesDialogPage,
+        DIALOG_REPLIES_PAGE_SIZE,
+      ),
+    [filteredClientDialogItems, repliesDialogPage],
+  );
+
+  const paginatedProjects = useMemo(
+    () => paginateItems(activeProjects, projectsPage, CARD_PROJECTS_PAGE_SIZE),
+    [activeProjects, projectsPage],
+  );
+
+  const hasLongReplyAnswers = useMemo(
+    () => clientReplies.some((reply) => reply.answers.length > 3),
+    [clientReplies],
+  );
 
   const capacityPct = Math.min(
     100,
@@ -343,49 +277,50 @@ export function DashboardOverview({
   }
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* 1. Workspace Header Bento Card */}
-      <section className="bento-card rounded-[28px] p-6 sm:p-8">
-        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
-          <div className="space-y-2">
-            <div className="bg-subtle inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] px-3.5 py-1 text-[12.5px] font-medium text-muted">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+    <div className="home-enter space-y-6">
+      {/* 1. Workspace Overview Hero + 4-Card KPI Strip */}
+      <section className="flex flex-col gap-6 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-8">
+        <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
+          <div className="flex flex-col gap-2.5">
+            <span className="home-font-mono inline-flex w-fit items-center gap-2 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-success-bg)] px-3 py-1 text-[12px] font-medium text-[var(--t-on-success-bg)] tabular-nums">
+              <span
+                className="h-2 w-2 shrink-0 rounded-full bg-[var(--t-success)]"
+                aria-hidden="true"
+              />
               <span>Last activity {lastActivityLabel}</span>
-            </div>
+            </span>
 
-            <h1 className="text-[28px] font-semibold tracking-tight sm:text-[34px]">
+            <h1 className="home-font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] md:text-[36px]">
               {workspaceName}
             </h1>
-            <p className="max-w-2xl text-[15px] leading-relaxed text-muted">
+
+            <p className="max-w-2xl text-[15px] leading-[1.6] text-[var(--t-text-secondary)] text-pretty">
               Keep track of your latest client updates, upcoming tasks, and
               incoming replies in one calm workspace.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSecurityModalOpen(true)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-4 py-2.5 text-[14px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
-            >
-              <ShieldCheck className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-              <span>Security Keys</span>
-            </button>
-
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
             <Link
               href="/projects"
-              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 px-5 py-2.5 text-[14px] font-medium transition hover:border-indigo-500/40"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-2 text-[14px] font-medium text-[var(--t-text-strong)] transition-colors duration-150 hover:border-[var(--t-control-border)]"
             >
-              <FolderKanban className="h-4 w-4 text-muted" aria-hidden="true" />
-              <span>All Projects ({projects.length})</span>
+              <FolderKanban
+                className="h-4 w-4 text-[var(--t-text-muted)]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span className="tabular-nums">
+                All Projects ({projects.length})
+              </span>
             </Link>
 
             <button
               type="button"
               onClick={() => setModalOpen(true)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#18181b] px-6 py-2.5 text-[14px] font-semibold text-white transition hover:opacity-90 active:scale-95 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+              className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--t-primary)] px-4 py-2 text-[14px] font-medium text-[var(--t-on-primary)] transition-colors duration-150 hover:bg-[var(--t-primary-hover)] active:scale-[0.98]"
             >
-              <Plus className="h-4 w-4" aria-hidden="true" />
+              <Plus className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>New Project</span>
             </button>
           </div>
@@ -394,300 +329,331 @@ export function DashboardOverview({
         {batchNotice && (
           <div
             role="status"
-            className="mt-5 flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-[13.5px] font-medium text-emerald-700 dark:text-emerald-300"
+            className="flex items-center justify-between gap-3 rounded-xl border border-[var(--t-success)]/30 bg-[var(--t-success-bg)] px-4 py-3 text-[13.5px] font-medium text-[var(--t-on-success-bg)]"
           >
             <span>{batchNotice}</span>
             <button
               type="button"
               onClick={() => setBatchNotice(null)}
-              className="underline cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-1 underline"
             >
-              Dismiss
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+              <span>Dismiss</span>
             </button>
           </div>
         )}
-      </section>
 
-      {/* 2. KPI Summary Bento Row */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 sm:gap-5">
-        <SpotlightCard className="bento-card rounded-[26px] p-6">
-          <div className="relative z-10 flex items-center justify-between">
-            <span className="text-[13.5px] font-medium text-muted">
-              Active Projects
-            </span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/12 text-indigo-500">
-              <Briefcase className="h-4 w-4" aria-hidden="true" />
-            </span>
-          </div>
-          <p className="relative z-10 mt-3 text-[34px] font-semibold tracking-tight">
-            {activeProjects.length}
-          </p>
-          <p className="relative z-10 mt-1 text-[13px] text-muted">
-            {readyBuildCount} ready to build
-          </p>
-        </SpotlightCard>
-
-        <SpotlightCard className="bento-card rounded-[26px] p-6">
-          <div className="relative z-10 flex items-center justify-between">
-            <span className="text-[13.5px] font-medium text-muted">
-              Client Replies
-            </span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/12 text-emerald-500">
-              <MessageSquare className="h-4 w-4" aria-hidden="true" />
-            </span>
-          </div>
-          <p className="relative z-10 mt-3 text-[34px] font-semibold tracking-tight">
-            {clientReplies.length}
-          </p>
-          <p className="relative z-10 mt-1 text-[13px] text-muted">
-            {pendingReplyProjects.length} waiting for reply
-          </p>
-        </SpotlightCard>
-
-        <SpotlightCard className="bento-card rounded-[26px] p-6">
-          <div className="relative z-10 flex items-center justify-between">
-            <span className="text-[13.5px] font-medium text-muted">
-              Next Up Tasks
-            </span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/12 text-sky-500">
-              <ListChecks className="h-4 w-4" aria-hidden="true" />
-            </span>
-          </div>
-          <p className="relative z-10 mt-3 text-[34px] font-semibold tracking-tight">
-            {openTasks.length}
-          </p>
-          <p className="relative z-10 mt-1 text-[13px] text-muted">
-            {readyTasksCount} ready &middot; {blockedTasksCount} waiting
-          </p>
-        </SpotlightCard>
-
-        <section
-          aria-label="Weekly workload"
-          className={`bento-card rounded-[26px] p-6 ${
-            isOverCapacity ? 'ring-1 ring-rose-500/50' : ''
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[13.5px] font-medium text-muted">
-              Weekly Workload
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setCapacityDraft(String(weeklyCapacity));
-                setEditingCapacity((prev) => !prev);
-              }}
-              aria-label="Edit weekly capacity"
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-2.5 py-1 text-[12px] font-medium text-muted transition hover:text-[var(--text-main)] cursor-pointer"
-            >
-              <Pencil className="h-3 w-3" aria-hidden="true" />
-              <span>Adjust</span>
-            </button>
-          </div>
-
-          {editingCapacity ? (
-            <div className="mt-4 flex items-center gap-2">
-              <input
-                type="number"
-                min={1}
-                max={168}
-                aria-label="Weekly hours capacity"
-                value={capacityDraft}
-                onChange={(e) => setCapacityDraft(e.target.value)}
-                className="bg-subtle h-10 w-24 rounded-xl border border-[var(--border-subtle)] px-3 text-[15px] font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+        {/* 4-Card KPI Strip (numbers + label + context, quiet neutral surface) */}
+        <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex h-full flex-col justify-between gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13.5px] font-medium text-[var(--t-text-secondary)]">
+                Active Projects
+              </span>
+              <Briefcase
+                className="h-4 w-4 text-[var(--t-accent)]"
+                strokeWidth={1.5}
+                aria-hidden="true"
               />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="home-font-display text-[30px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
+                {activeProjects.length}
+              </span>
+              <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                {readyBuildCount} ready to build
+              </span>
+            </div>
+          </div>
+
+          <div className="flex h-full flex-col justify-between gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13.5px] font-medium text-[var(--t-text-secondary)]">
+                Client Replies
+              </span>
+              <MessageSquare
+                className="h-4 w-4 text-[var(--t-success)]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="home-font-display text-[30px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
+                {clientReplies.length}
+              </span>
+              <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                {pendingReplyProjects.length} waiting for reply
+              </span>
+            </div>
+          </div>
+
+          <div className="flex h-full flex-col justify-between gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13.5px] font-medium text-[var(--t-text-secondary)]">
+                Next Up Tasks
+              </span>
+              <ListChecks
+                className="h-4 w-4 text-[var(--t-accent)]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <span className="home-font-display text-[30px] leading-none font-semibold tracking-[-0.02em] text-[var(--t-text-strong)] tabular-nums">
+                {openTasks.length}
+              </span>
+              <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                {readyTasksCount} ready &middot; {blockedTasksCount} waiting
+              </span>
+            </div>
+          </div>
+
+          <section
+            aria-label="Weekly workload"
+            className={`flex h-full flex-col justify-between gap-3 rounded-xl border bg-[var(--t-surface-low)] p-5 ${
+              isOverCapacity
+                ? 'border-[var(--t-error)]'
+                : 'border-[var(--t-hairline)]'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13.5px] font-medium text-[var(--t-text-secondary)]">
+                Weekly Workload
+              </span>
               <button
                 type="button"
-                onClick={handleSaveCapacity}
-                disabled={savingCapacity}
-                className="rounded-full bg-[#18181b] px-4 py-2 text-[13px] font-semibold text-white dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
+                onClick={() => {
+                  setCapacityDraft(String(weeklyCapacity));
+                  setEditingCapacity((prev) => !prev);
+                }}
+                aria-label="Edit weekly capacity"
+                className="inline-flex cursor-pointer items-center gap-1 text-[12.5px] font-medium text-[var(--t-accent)] hover:underline"
               >
-                {savingCapacity ? 'Saving…' : 'Save'}
+                <Pencil
+                  className="h-3 w-3"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span>{editingCapacity ? 'Cancel' : 'Adjust'}</span>
               </button>
             </div>
-          ) : (
-            <>
-              <p
-                className={`mt-3 text-[34px] font-semibold tracking-tight ${
-                  isOverCapacity ? 'text-rose-500' : ''
-                }`}
-              >
-                {committedHours}
-                <span className="text-[16px] font-medium text-muted">
-                  /{weeklyCapacity} hrs
-                </span>
-              </p>
-              <div className="bg-subtle mt-2.5 h-2 w-full overflow-hidden rounded-full">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    isOverCapacity ? 'bg-rose-500' : 'bg-indigo-500'
-                  }`}
-                  style={{ width: `${capacityPct}%` }}
-                />
-              </div>
-            </>
-          )}
-        </section>
-      </div>
 
-      {/* 3. Main Bento Split: Latest Updates + Next Up To-Do */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 sm:gap-5">
-        {/* Latest Updates */}
+            {editingCapacity ? (
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={168}
+                  aria-label="Weekly hours capacity"
+                  value={capacityDraft}
+                  onChange={(e) => setCapacityDraft(e.target.value)}
+                  className="min-h-9 w-24 rounded-lg border border-[var(--t-control-border)] bg-[var(--t-surface-card)] px-3 py-1.5 text-[14.5px] font-semibold text-[var(--t-text-strong)] tabular-nums focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveCapacity}
+                  disabled={savingCapacity}
+                  className="min-h-9 cursor-pointer rounded-lg bg-[var(--t-primary)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:opacity-60"
+                >
+                  {savingCapacity ? 'Saving...' : 'Save'}
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <div className="flex items-baseline gap-1.5">
+                  <span
+                    className={`home-font-display text-[30px] leading-none font-semibold tracking-[-0.02em] tabular-nums ${
+                      isOverCapacity
+                        ? 'text-[var(--t-error)]'
+                        : 'text-[var(--t-text-strong)]'
+                    }`}
+                  >
+                    {committedHours}
+                  </span>
+                  <span className="home-font-mono text-[12.5px] text-[var(--t-text-muted)] tabular-nums">
+                    / {weeklyCapacity} hrs
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuenow={capacityPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Weekly capacity usage"
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--t-surface-high)]"
+                >
+                  <div
+                    className={`h-full rounded-full transition-[width,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isOverCapacity
+                        ? 'bg-[var(--t-error)]'
+                        : 'bg-[var(--t-accent)]'
+                    }`}
+                    style={{ width: `${capacityPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      </section>
+
+      {/* 2. Latest Updates + Next Up (6 / 6 balanced split) */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        {/* Left: Latest Updates */}
         <section
           aria-labelledby="latest-updates-heading"
-          className="bento-card rounded-[28px] p-6 sm:p-8 lg:col-span-5"
+          className="flex flex-col gap-5 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] lg:col-span-6"
         >
-          <div className="flex items-start justify-between gap-3">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
               <h2
                 id="latest-updates-heading"
-                className="text-[21px] font-semibold tracking-tight"
+                className="home-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
               >
                 Latest Updates
               </h2>
-              <p className="mt-1 text-[13.5px] text-muted">
+              <p className="text-[13.5px] text-[var(--t-text-secondary)]">
                 Recent replies, missing details flagged, and finished tasks.
               </p>
             </div>
+
+            {activities.length > CARD_UPDATES_PAGE_SIZE && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUpdatesDialogPage(1);
+                  setUpdatesDialogOpen(true);
+                }}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[13px] font-medium text-[var(--t-accent)] tabular-nums hover:underline"
+              >
+                <span>View all ({activities.length})</span>
+                <ArrowRight
+                  className="h-3.5 w-3.5"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
           </div>
 
           {activities.length === 0 ? (
-            <p className="mt-6 text-[14px] text-muted">
-              No updates yet. Create a project or share questions with a client
-              to see live updates here.
-            </p>
+            <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-8 text-center">
+              <p className="text-[14.5px] font-medium text-[var(--t-text-strong)]">
+                No updates yet
+              </p>
+              <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
+                Create a project or share questions with a client to see live
+                updates here.
+              </p>
+            </div>
           ) : (
-            <ul className="relative mt-6 space-y-6">
-              {activities.slice(0, 5).map((event, idx, arr) => {
-                const badge = getEventBadge(event.eventType);
-                const Icon = badge.icon;
-                const isLast = idx === arr.length - 1;
-
-                return (
-                  <li key={event.id} className="relative flex gap-4">
-                    {!isLast && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-9 bottom-[-24px] left-[15px] w-px bg-[var(--border-subtle)]"
-                      />
-                    )}
-
-                    <span
-                      className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${badge.iconBg}`}
-                    >
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </span>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[14.5px] font-medium leading-snug">
-                        {event.title}
-                      </p>
-                      {event.detail && (
-                        <p className="mt-1 text-[13px] leading-relaxed text-muted">
-                          {event.detail}
-                        </p>
-                      )}
-                      <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-medium ${badge.classes}`}
-                        >
-                          {badge.label}
-                        </span>
-                        <span className="text-[12.5px] text-muted">
-                          {formatRelativeTime(event.createdAtIso, renderedAtIso)}
-                        </span>
-                        {event.projectId && (
-                          <Link
-                            href={`/projects/${event.projectId}`}
-                            className="inline-flex items-center gap-1 text-[12.5px] font-medium text-indigo-500 hover:underline"
-                          >
-                            <span>Open</span>
-                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Link>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <>
+              <ActivityFeedList
+                items={paginatedUpdates.pageItems}
+                renderedAtIso={renderedAtIso}
+              />
+              <CardPaginationFooter
+                currentPage={paginatedUpdates.currentPage}
+                totalPages={paginatedUpdates.totalPages}
+                totalItems={paginatedUpdates.totalItems}
+                startIndex={paginatedUpdates.startIndex}
+                endIndex={paginatedUpdates.endIndex}
+                onPageChange={setUpdatesPage}
+                itemLabel="updates"
+              />
+            </>
           )}
         </section>
 
-        {/* Next Up (To-Do) */}
+        {/* Right: Next Up Tasks */}
         <section
           aria-labelledby="next-up-heading"
-          className="bento-card rounded-[28px] p-6 sm:p-8 lg:col-span-7"
+          className="flex flex-col gap-5 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] lg:col-span-6"
         >
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-1">
               <h2
                 id="next-up-heading"
-                className="text-[21px] font-semibold tracking-tight"
+                className="home-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
               >
                 Next Up
               </h2>
-              <p className="mt-1 text-[13.5px] text-muted">
+              <p className="text-[13.5px] text-[var(--t-text-secondary)]">
                 Tasks ready to start alongside items waiting on client answers.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="bg-subtle inline-flex items-center rounded-full border border-[var(--border-subtle)] p-1">
+            <div className="flex shrink-0 flex-wrap items-center gap-3">
+              <div
+                role="group"
+                aria-label="Filter next up tasks"
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-1"
+              >
                 {(
                   [
                     { id: 'all', label: 'All' },
                     { id: 'ready', label: 'Ready' },
                     { id: 'waiting', label: 'Waiting' },
                   ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setTaskFilter(tab.id)}
-                    className={`rounded-full px-3.5 py-1 text-[13px] font-medium transition-all cursor-pointer ${
-                      taskFilter === tab.id
-                        ? 'bg-white text-[var(--text-main)] shadow-sm dark:bg-[#1f2130]'
-                        : 'text-muted hover:text-[var(--text-main)]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
+                ).map((tab) => {
+                  const isActive = taskFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => {
+                        setTaskFilter(tab.id);
+                        setTasksPage(1);
+                      }}
+                      className={`cursor-pointer rounded-md px-2.5 py-1 text-[12.5px] font-medium transition-colors duration-150 ${
+                        isActive
+                          ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                          : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
 
               <Link
                 href="/tasks"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-4 py-1.5 text-[13px] font-medium transition hover:border-indigo-500/40"
+                className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--t-accent)] hover:underline"
               >
                 <span>All Tasks</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowRight
+                  className="h-3.5 w-3.5"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
               </Link>
             </div>
           </div>
 
-          {displayedTasks.length === 0 ? (
-            <div className="bg-subtle/50 mt-6 rounded-[22px] border border-dashed border-[var(--border-subtle)] p-8 text-center">
-              <p className="text-[15px] font-medium">
+          {paginatedTasks.pageItems.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-8 text-center">
+              <p className="text-[14.5px] font-medium text-[var(--t-text-strong)]">
                 No tasks matching this view
               </p>
-              <p className="mt-1 text-[13.5px] text-muted">
+              <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
                 Create a project or switch filters to review remaining tasks.
               </p>
             </div>
           ) : (
-            <ul className="mt-6 space-y-3">
-              {displayedTasks.map((task) => {
-                const isBlocked = task.status === 'blocked_waiting_on_client';
-                const isDone = task.status === 'done';
+            <>
+              <ul className="divide-y divide-[var(--t-hairline)]">
+                {paginatedTasks.pageItems.map((task) => {
+                  const isBlocked = task.status === 'blocked_waiting_on_client';
+                  const isDone = task.status === 'done';
 
-                return (
-                  <li
-                    key={task.id}
-                    className="bg-subtle/55 rounded-[20px] border border-[var(--border-subtle)] p-4 transition hover:border-indigo-500/35 sm:p-5"
-                  >
-                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                      <div className="flex min-w-0 flex-1 items-start gap-3.5">
+                  return (
+                    <li
+                      key={task.id}
+                      className="flex flex-col justify-between gap-3 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
                         <button
                           type="button"
                           disabled={isBlocked || togglingTaskId === task.id}
@@ -697,318 +663,386 @@ export function DashboardOverview({
                               ? `${task.title} (waiting on client)`
                               : `Mark "${task.title}" complete`
                           }
-                          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition ${
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors duration-150 ${
                             isBlocked
-                              ? 'border-amber-500/40 bg-amber-500/12 text-amber-600 cursor-not-allowed dark:text-amber-400'
+                              ? 'cursor-not-allowed border-[var(--t-warning)]/40 bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]'
                               : isDone
-                                ? 'border-emerald-500 bg-emerald-500 text-white cursor-pointer'
-                                : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-indigo-500 cursor-pointer'
+                                ? 'cursor-pointer border-[var(--t-accent)] bg-[var(--t-accent)] text-[var(--t-on-accent)]'
+                                : 'cursor-pointer border-[var(--t-control-border)] bg-[var(--t-surface-card)] hover:border-[var(--t-accent)]'
                           }`}
                         >
                           {togglingTaskId === task.id ? (
                             <Loader2
                               className="h-3.5 w-3.5 animate-spin"
+                              strokeWidth={1.5}
                               aria-hidden="true"
                             />
                           ) : isDone ? (
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Check
+                              className="h-3.5 w-3.5"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
                           ) : isBlocked ? (
-                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            <Clock
+                              className="h-3.5 w-3.5"
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                            />
                           ) : null}
                         </button>
 
-                        <div className="min-w-0">
-                          <p
-                            className={`text-[15px] font-medium leading-snug ${
-                              isDone ? 'text-muted line-through' : ''
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span
+                            className={`text-[15px] font-medium leading-[1.45] ${
+                              isDone
+                                ? 'text-[var(--t-text-muted)] line-through'
+                                : 'text-[var(--t-text-strong)]'
                             }`}
                           >
                             {task.title}
-                          </p>
-                          <p className="mt-1 text-[13px] text-muted">
+                          </span>
+                          <span className="text-[13px] text-[var(--t-text-muted)]">
                             {task.projectId ? (
                               <Link
                                 href={`/projects/${task.projectId}`}
-                                className="hover:text-indigo-500 hover:underline"
+                                className="hover:text-[var(--t-accent)] hover:underline"
                               >
                                 {task.projectTitle}
                               </Link>
                             ) : (
                               <span>{task.projectTitle}</span>
                             )}
-                            <span> &middot; {task.estimatedHours} hrs est.</span>
-                          </p>
+                            <span className="tabular-nums">
+                              {' '}
+                              &middot; {task.estimatedHours} hrs est.
+                            </span>
+                          </span>
                         </div>
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap items-center gap-2.5 pl-9 sm:pl-0">
-                        <span className="text-[13px] text-muted">
-                          Due:{' '}
-                          <strong className="font-medium text-[var(--text-main)]">
-                            {formatDueDate(task.dueDateIso, renderedAtIso)}
-                          </strong>
+                      <div className="flex shrink-0 items-center gap-2.5 pl-8 sm:pl-0">
+                        <span className="home-font-mono text-[12px] text-[var(--t-text-muted)] tabular-nums">
+                          Due: {formatDueDate(task.dueDateIso, renderedAtIso)}
                         </span>
 
                         <span
-                          className={`inline-flex items-center rounded-full px-3 py-1 text-[12px] font-medium ${
+                          className={`home-font-mono rounded-md px-2.5 py-0.5 text-[11.5px] font-medium ${
                             isBlocked
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              ? 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]'
+                              : 'bg-[var(--t-success-bg)] text-[var(--t-on-success-bg)]'
                           }`}
                         >
                           {isBlocked ? 'Waiting on client' : 'Ready to start'}
                         </span>
                       </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <CardPaginationFooter
+                currentPage={paginatedTasks.currentPage}
+                totalPages={paginatedTasks.totalPages}
+                totalItems={paginatedTasks.totalItems}
+                startIndex={paginatedTasks.startIndex}
+                endIndex={paginatedTasks.endIndex}
+                onPageChange={setTasksPage}
+                itemLabel="tasks"
+              />
+            </>
           )}
         </section>
       </div>
 
-      {/* 4. Bottom Bento Split: Client Replies + Active Projects */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 sm:gap-5">
+      {/* 3. Client Replies (7 cols) + Active Projects (5 cols) */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         {/* Client Replies */}
         <section
           aria-labelledby="client-replies-heading"
-          className="bento-card rounded-[28px] p-6 sm:p-8 lg:col-span-7"
+          className="flex flex-col gap-5 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] lg:col-span-7"
         >
-          <div>
-            <h2
-              id="client-replies-heading"
-              className="text-[21px] font-semibold tracking-tight"
-            >
-              Client Replies
-            </h2>
-            <p className="mt-1 text-[13.5px] text-muted">
-              Answers submitted by clients and follow-up links currently awaiting
-              a response.
-            </p>
-          </div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <h2
+                id="client-replies-heading"
+                className="home-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
+              >
+                Client Replies
+              </h2>
+              <p className="text-[13.5px] text-[var(--t-text-secondary)]">
+                Answers submitted by clients and follow-up links currently
+                awaiting a response.
+              </p>
+            </div>
 
-          <div className="mt-6 space-y-4">
-            {clientReplies.length === 0 && pendingReplyProjects.length === 0 ? (
-              <div className="bg-subtle/50 rounded-[22px] border border-dashed border-[var(--border-subtle)] p-8 text-center">
-                <p className="text-[15px] font-medium">No client replies yet</p>
-                <p className="mt-1 text-[13.5px] text-muted">
-                  Once a client answers your questions, their replies appear
-                  here automatically.
-                </p>
-              </div>
-            ) : (
-              <>
-                {clientReplies.slice(0, 3).map((reply) => (
-                  <div
-                    key={reply.linkId}
-                    className="bg-subtle/55 rounded-[22px] border border-[var(--border-subtle)] p-5 sm:p-6"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-[12.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                          {getInitials(reply.clientName)}
-                        </span>
-                        <div>
-                          <p className="text-[15px] font-semibold">
-                            {reply.clientName}
-                          </p>
-                          <p className="text-[13px] text-muted">
-                            {reply.projectTitle}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-[12.5px] text-muted">
-                          {formatRelativeTime(
-                            reply.submittedAtIso,
-                            renderedAtIso,
-                          )}
-                        </span>
-                        <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
-                          Answered
-                        </span>
-                      </div>
-                    </div>
-
-                    {reply.clientNote && (
-                      <p className="mt-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-[13.5px] italic text-muted">
-                        &ldquo;{reply.clientNote}&rdquo;
-                      </p>
-                    )}
-
-                    <ul className="mt-4 space-y-3 border-t border-[var(--border-subtle)] pt-4">
-                      {reply.answers.slice(0, 3).map((item) => (
-                        <li key={item.id}>
-                          <p className="text-[13px] text-muted">
-                            {item.questionText}
-                          </p>
-                          <p className="mt-1 text-[14.5px] font-medium leading-snug">
-                            {item.answerText || 'No response entered'}
-                          </p>
-                        </li>
-                      ))}
-                    </ul>
-
-                    <div className="mt-4 flex justify-end">
-                      <Link
-                        href={`/projects/${reply.projectId}`}
-                        className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-indigo-500 hover:underline"
-                      >
-                        <span>Review project brief</span>
-                        <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                      </Link>
-                    </div>
-                  </div>
-                ))}
-
-                {pendingReplyProjects.map((proj) => (
-                  <div
-                    key={proj.id}
-                    className="bg-subtle/55 flex flex-wrap items-center justify-between gap-3 rounded-[20px] border border-[var(--border-subtle)] p-4 sm:px-5"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[12px] font-semibold text-muted">
-                        {getInitials(proj.clientName)}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-[14.5px] font-semibold">
-                          {proj.clientName}
-                        </p>
-                        <p className="truncate text-[13px] text-muted">
-                          {proj.title} &middot; {proj.activeLinkQuestionCount}{' '}
-                          questions awaiting reply
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyLink(proj.activeLinkToken!)}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-1.5 text-[13px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
-                      >
-                        {copiedToken === proj.activeLinkToken ? (
-                          <>
-                            <Check
-                              className="h-3.5 w-3.5 text-emerald-500"
-                              aria-hidden="true"
-                            />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Copy link</span>
-                          </>
-                        )}
-                      </button>
-
-                      <Link
-                        href={`/projects/${proj.id}`}
-                        className="rounded-full px-3 py-1.5 text-[13px] font-medium text-indigo-500 hover:underline"
-                      >
-                        Open
-                      </Link>
-                    </div>
-                  </div>
-                ))}
-              </>
+            {(allClientFeedItems.length > CARD_REPLIES_PAGE_SIZE ||
+              hasLongReplyAnswers) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRepliesDialogFilter('all');
+                  setRepliesDialogPage(1);
+                  setRepliesDialogOpen(true);
+                }}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[13px] font-medium text-[var(--t-accent)] tabular-nums hover:underline"
+              >
+                <span>View all ({allClientFeedItems.length})</span>
+                <ArrowRight
+                  className="h-3.5 w-3.5"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+              </button>
             )}
           </div>
+
+          {allClientFeedItems.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-8 text-center">
+              <p className="text-[14.5px] font-medium text-[var(--t-text-strong)]">
+                No client replies yet
+              </p>
+              <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
+                Once a client answers your questions, their replies appear here
+                automatically.
+              </p>
+            </div>
+          ) : (
+            <>
+              <ClientFeedList
+                items={paginatedRepliesCard.pageItems}
+                renderedAtIso={renderedAtIso}
+                copiedToken={copiedToken}
+                onCopyLink={handleCopyLink}
+                maxAnswersPerReply={3}
+              />
+
+              <CardPaginationFooter
+                currentPage={paginatedRepliesCard.currentPage}
+                totalPages={paginatedRepliesCard.totalPages}
+                totalItems={paginatedRepliesCard.totalItems}
+                startIndex={paginatedRepliesCard.startIndex}
+                endIndex={paginatedRepliesCard.endIndex}
+                onPageChange={setRepliesPage}
+                itemLabel="entries"
+              />
+            </>
+          )}
         </section>
 
-        {/* Active Projects Quick Jump */}
+        {/* Active Projects */}
         <section
+          id="active-projects"
           aria-labelledby="active-projects-heading"
-          className="bento-card flex flex-col justify-between rounded-[28px] p-6 sm:p-8 lg:col-span-5"
+          className="flex flex-col gap-5 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] lg:col-span-5"
         >
-          <div>
-            <div className="flex items-center justify-between gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-col gap-1">
               <h2
                 id="active-projects-heading"
-                className="text-[21px] font-semibold tracking-tight"
+                className="home-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
               >
                 Active Projects
               </h2>
-              <Link
-                href="/projects"
-                className="inline-flex items-center gap-1 text-[13px] font-semibold text-indigo-500 hover:underline"
-              >
-                <span>See all</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </Link>
+              <p className="text-[13.5px] text-[var(--t-text-secondary)]">
+                Open any client project to review messages, brief details, and
+                Q&amp;A.
+              </p>
             </div>
-            <p className="mt-1 text-[13.5px] text-muted">
-              Open any client project to review messages, brief details, and Q&amp;A.
-            </p>
+            <Link
+              href="/projects"
+              className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--t-accent)] hover:underline"
+            >
+              <span>See all</span>
+              <ArrowRight
+                className="h-3.5 w-3.5"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
 
-            {activeProjects.length === 0 ? (
-              <div className="bg-subtle/50 mt-6 rounded-[22px] border border-dashed border-[var(--border-subtle)] p-8 text-center">
-                <p className="text-[15px] font-medium">No projects yet</p>
-                <p className="mt-1 text-[13.5px] text-muted">
-                  Click New Project above to start analyzing your first client
-                  brief.
-                </p>
-              </div>
-            ) : (
-              <ul className="mt-6 space-y-3">
-                {activeProjects.slice(0, 4).map((project) => {
+          {activeProjects.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-8 text-center">
+              <p className="text-[14.5px] font-medium text-[var(--t-text-strong)]">
+                No projects yet
+              </p>
+              <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
+                Click New Project above to start analyzing your first client
+                brief.
+              </p>
+            </div>
+          ) : (
+            <>
+              <ul className="flex flex-col gap-3">
+                {paginatedProjects.pageItems.map((project) => {
                   const status = getProjectStatusLabel(project);
+                  const isReady =
+                    project.triageStatus === 'ready_to_build' ||
+                    project.triageStatus === 'in_progress';
                   return (
                     <li key={project.id}>
                       <Link
                         href={`/projects/${project.id}`}
-                        className="bg-subtle/55 group flex items-center justify-between gap-3 rounded-[20px] border border-[var(--border-subtle)] p-4 transition hover:border-indigo-500/40"
+                        className="group flex items-center justify-between gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 transition-colors duration-150 hover:border-[var(--t-accent)]"
                       >
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[12px] font-semibold text-muted">
+                          <span
+                            className={`home-font-mono flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-medium ${
+                              isReady
+                                ? 'bg-[var(--t-primary)] text-[var(--t-on-primary)]'
+                                : 'bg-[var(--t-surface-high)] text-[var(--t-text-strong)]'
+                            }`}
+                          >
                             {getInitials(project.clientName)}
                           </span>
-                          <div className="min-w-0">
-                            <p className="truncate text-[14.5px] font-semibold group-hover:text-indigo-500">
+                          <div className="flex min-w-0 flex-col">
+                            <span className="home-font-display truncate text-[15.5px] font-semibold text-[var(--t-text-strong)] transition-colors group-hover:text-[var(--t-accent)]">
                               {project.title}
-                            </p>
-                            <p className="truncate text-[13px] text-muted">
+                            </span>
+                            <span className="truncate text-[13px] text-[var(--t-text-muted)]">
                               {project.clientName}
-                            </p>
+                            </span>
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span
-                            className={`rounded-full px-3 py-1 text-[12px] font-medium ${status.classes}`}
-                          >
-                            {status.label}
-                          </span>
-                          <ArrowUpRight
-                            className="h-4 w-4 text-muted transition group-hover:text-indigo-500"
-                            aria-hidden="true"
-                          />
-                        </div>
+                        <span
+                          className={`home-font-mono shrink-0 rounded-md px-2.5 py-0.5 text-[11.5px] font-medium ${status.classes}`}
+                        >
+                          {status.label}
+                        </span>
                       </Link>
                     </li>
                   );
                 })}
               </ul>
-            )}
-          </div>
+
+              <CardPaginationFooter
+                currentPage={paginatedProjects.currentPage}
+                totalPages={paginatedProjects.totalPages}
+                totalItems={paginatedProjects.totalItems}
+                startIndex={paginatedProjects.startIndex}
+                endIndex={paginatedProjects.endIndex}
+                onPageChange={setProjectsPage}
+                itemLabel="projects"
+              />
+            </>
+          )}
         </section>
       </div>
+
+      {/* Full-view Latest Updates Dialog */}
+      <DashboardListDialog
+        open={updatesDialogOpen}
+        onClose={() => setUpdatesDialogOpen(false)}
+        title="Latest Updates"
+        subtitle="All recent client replies, flagged gaps, and completed project activity."
+        footer={
+          <CardPaginationFooter
+            currentPage={paginatedUpdatesDialog.currentPage}
+            totalPages={paginatedUpdatesDialog.totalPages}
+            totalItems={paginatedUpdatesDialog.totalItems}
+            startIndex={paginatedUpdatesDialog.startIndex}
+            endIndex={paginatedUpdatesDialog.endIndex}
+            onPageChange={setUpdatesDialogPage}
+            itemLabel="updates"
+          />
+        }
+      >
+        <ActivityFeedList
+          items={paginatedUpdatesDialog.pageItems}
+          renderedAtIso={renderedAtIso}
+          onNavigate={() => setUpdatesDialogOpen(false)}
+        />
+      </DashboardListDialog>
+
+      {/* Full-view Client Replies Dialog */}
+      <DashboardListDialog
+        open={repliesDialogOpen}
+        onClose={() => setRepliesDialogOpen(false)}
+        title="Client Replies"
+        subtitle="Browse full answers submitted by clients and pending question links."
+        headerControls={
+          <div
+            role="group"
+            aria-label="Filter client replies"
+            className="inline-flex w-fit items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-1"
+          >
+            {(
+              [
+                {
+                  id: 'all',
+                  label: `All (${allClientFeedItems.length})`,
+                },
+                {
+                  id: 'answered',
+                  label: `Answered (${clientReplies.length})`,
+                },
+                {
+                  id: 'waiting',
+                  label: `Waiting (${pendingReplyProjects.length})`,
+                },
+              ] as const
+            ).map((tab) => {
+              const isActive = repliesDialogFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => {
+                    setRepliesDialogFilter(tab.id);
+                    setRepliesDialogPage(1);
+                  }}
+                  className={`cursor-pointer rounded-md px-2.5 py-1 text-[12.5px] font-medium tabular-nums transition-colors duration-150 ${
+                    isActive
+                      ? 'bg-[var(--t-surface-card)] text-[var(--t-text-strong)] shadow-xs'
+                      : 'text-[var(--t-text-muted)] hover:text-[var(--t-text-strong)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        }
+        footer={
+          <CardPaginationFooter
+            currentPage={paginatedRepliesDialog.currentPage}
+            totalPages={paginatedRepliesDialog.totalPages}
+            totalItems={paginatedRepliesDialog.totalItems}
+            startIndex={paginatedRepliesDialog.startIndex}
+            endIndex={paginatedRepliesDialog.endIndex}
+            onPageChange={setRepliesDialogPage}
+            itemLabel="entries"
+          />
+        }
+      >
+        {paginatedRepliesDialog.pageItems.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-8 text-center">
+            <p className="text-[14.5px] font-medium text-[var(--t-text-strong)]">
+              No items in this view
+            </p>
+            <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
+              Switch filters to inspect remaining replies or awaiting links.
+            </p>
+          </div>
+        ) : (
+          <ClientFeedList
+            items={paginatedRepliesDialog.pageItems}
+            renderedAtIso={renderedAtIso}
+            copiedToken={copiedToken}
+            onCopyLink={handleCopyLink}
+            onNavigate={() => setRepliesDialogOpen(false)}
+          />
+        )}
+      </DashboardListDialog>
 
       {modalOpen && (
         <NewProjectModal
           open
           onClose={() => setModalOpen(false)}
           onBatchComplete={(msg) => setBatchNotice(msg)}
-        />
-      )}
-
-      {securityModalOpen && (
-        <SecurityKeyModal
-          open
-          onClose={() => setSecurityModalOpen(false)}
         />
       )}
     </div>

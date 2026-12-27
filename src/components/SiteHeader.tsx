@@ -1,4 +1,5 @@
 import { auth } from '@clerk/nextjs/server';
+import { io } from 'next/cache';
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import {
@@ -17,6 +18,7 @@ async function ResolvedSiteHeader({
   clerkEnabled,
   activeRoute,
 }: SiteHeaderProps) {
+  await io();
   let clerkSignedIn = false;
   if (clerkEnabled && hasClerkServerConfig()) {
     const { userId } = await auth();

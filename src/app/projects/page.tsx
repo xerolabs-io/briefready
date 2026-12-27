@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { desc, eq, inArray } from 'drizzle-orm';
+import { io } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { DemoBannerActions } from '@/components/DemoBannerActions';
@@ -9,7 +10,7 @@ import {
   ProjectsDirectory,
   type ProjectCardItem,
 } from '@/components/projects/ProjectsDirectory';
-import { getDb } from '@/db';
+import { getReadDb } from '@/db';
 import { briefItems, clarificationLinks, projects, tasks } from '@/db/schema';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
 import {
@@ -25,12 +26,13 @@ export const metadata: Metadata = {
 };
 
 async function ProjectsContent() {
+  await io();
   const ctx = await getWorkspaceContext();
   if (!ctx) {
     redirect('/sign-in');
   }
 
-  const db = getDb();
+  const db = getReadDb();
 
   const rawProjects = await db
     .select()
