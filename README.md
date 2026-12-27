@@ -78,6 +78,7 @@ BriefReady intercepts messy client messages **before any commitment is made**:
 - **Clerk Google Authentication:** Seamless sign-in/sign-up (`/sign-in`, `/sign-up`) with automatic signed-in redirect from `/` to `/dashboard` and `/__clerk(.*)` proxy support for Clerk production instances.
 - **ECDSA P-256 Browser Request Signing:** Authenticated workspace reads and mutations sign canonical request payloads (`METHOD`, path + query, timestamp, UUID nonce, SHA-256 body digest) using non-extractable WebCrypto keys stored in IndexedDB (`src/lib/security/browser-signer.ts`). Server verification rejects replays via `signature_nonces` and enforces fresh session login (`REAUTH_REQUIRED`) after key revocation.
 - **HMAC-SHA256 Database Integrity Seals:** `brief_versions`, `project_documents`, and `clarification_links` persist `integrity_sig` digests signed with `INTEGRITY_SECRET`. Public `/q/[token]` links fail closed on seal mismatches, and tampered documents block PDF export in Project Room.
+- **AES-256-GCM Encryption at Rest (Project Pipeline):** Sensitive project pipeline text and JSON payloads across `projects`, `brief_items`, `brief_versions`, `clarification_links`, `clarification_questions`, `project_messages`, and `project_documents` are encrypted server-side via `DATA_ENCRYPTION_KEY` (HKDF-SHA-256 subkeys + row/parent AAD binding) in `src/lib/security/project-crypto.ts`.
 - **Atomic Postgres Token-Bucket Rate Limiting:** All high-cost AI, batch, mutation, demo, key-enrollment, and public `/q/[token]` routes enforce fixed millitoken pools backed by `rate_limit_buckets` with HTTP `429` + `Retry-After` responses.
 - **Instant Demo Sandbox (`Try the demo`):** Issues a signed HMAC-SHA256 `HttpOnly` cookie (`briefready_demo`) tied to an isolated Neon Postgres demo workspace pre-loaded with 3 realistic client projects (`high` risk vague brief, active `/q/<token>` awaiting client reply, and `ready_to_build` resolved project). Supports instant reset (`POST /api/demo/reset`) and exit (`POST /api/demo/exit`).
 - **Daylight & Deep Space Themes:** Adaptive light/dark UI across landing pages, workspace, `/roadmap`, and printable `/privacy-policy`.
@@ -408,6 +409,7 @@ Copy `.env.example` to `.env` and fill in your values:
 | `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | Yes | `/dashboard` |
 | `DEMO_SESSION_SECRET` | **Yes** | Random 32+ char secret for HMAC signing `briefready_demo` cookies |
 | `INTEGRITY_SECRET` | **Yes (Prod)** | Dedicated 32+ byte secret for HMAC-SHA256 DB integrity seals (`brief_versions`, `project_documents`, `clarification_links`) |
+| `DATA_ENCRYPTION_KEY` | **Yes (Prod)** | 64-char hex or base64 32-byte key for `AES-256-GCM` encryption at rest across the 7 project pipeline tables |
 | `WORKER_SECRET` | **Yes (Prod)** | Shared secret validated via `x-worker-secret` on `POST /api/workers/process` |
 | `GEMINI_API_KEY` | Recommended | Google Gemini API key (falls back to OpenRouter / rules if omitted) |
 | `GEMINI_MODEL` | Optional | Override default Gemini model (`gemini-3.1-flash-lite-preview`) |
@@ -508,9 +510,9 @@ src/
 
 ## Deployment Notes
 
-1. **Vercel Environment Variables:** Add all production keys from `.env.example` in Vercel Project Settings (`DATABASE_URL`, production `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY`, `DEMO_SESSION_SECRET`, `INTEGRITY_SECRET`, `WORKER_SECRET`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`).
+1. **Vercel Environment Variables:** Add all production keys from `.env.example` in Vercel Project Settings (`DATABASE_URL`, production `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY`, `DEMO_SESSION_SECRET`, `INTEGRITY_SECRET`, `DATA_ENCRYPTION_KEY`, `WORKER_SECRET`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`).
 2. **Clerk Production Frontend API Proxy:** `src/proxy.ts` includes `'/__clerk(.*)'` in the middleware matcher so production Clerk proxy paths resolve properly alongside Google OAuth callbacks.
-3. **Database Migrations & Integrity Backfill:** Run `npm run db:push` (or apply `src/db/migrations/0001_security_hardening.sql`) and backfill existing unsealed rows with `backfillRecordIntegritySeals()` (`src/lib/security/backfill-integrity.ts`) before serving production traffic.
+3. **Database Migrations, Encryption & Integrity Backfill:** Run `npm run db:push` (or apply `src/db/migrations/0001_security_hardening.sql`) and backfill existing unsealed or plaintext rows with `backfillProjectEncryption()` (`src/lib/security/backfill-encryption.ts`) and `backfillRecordIntegritySeals()` (`src/lib/security/backfill-integrity.ts`) before serving production traffic.
 
 ---
 
