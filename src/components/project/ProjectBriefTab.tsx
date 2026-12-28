@@ -14,6 +14,7 @@ import {
   History,
   Loader2,
   Lock,
+  MessageSquarePlus,
   Quote,
   ShieldAlert,
   Sparkles,
@@ -24,6 +25,7 @@ import { DashboardListDialog } from '@/components/dashboard/DashboardFeedSection
 import type {
   RoomDocument,
   RoomItem,
+  RoomMessage,
   RoomProject,
   RoomTask,
   RoomVersion,
@@ -37,6 +39,7 @@ interface ProjectBriefTabProps {
   versions: RoomVersion[];
   tasks: RoomTask[];
   documents: RoomDocument[];
+  messages?: RoomMessage[];
   weeklyCapacityHours: number;
   committedHoursElsewhere: number;
   busyAction: string | null;
@@ -48,6 +51,7 @@ interface ProjectBriefTabProps {
   onSaveEstimatedEffort: (minHours: number, maxHours: number) => Promise<void>;
   onToggleTask: (task: RoomTask) => Promise<void>;
   onAskAiDoubt: (questionPrompt: string) => void;
+  onOpenPasteReply: () => void;
 }
 
 interface MessageSegment {
@@ -151,6 +155,7 @@ export function ProjectBriefTab({
   versions,
   tasks,
   documents,
+  messages = [],
   weeklyCapacityHours,
   committedHoursElsewhere,
   busyAction,
@@ -158,6 +163,7 @@ export function ProjectBriefTab({
   onSaveEstimatedEffort,
   onToggleTask,
   onAskAiDoubt,
+  onOpenPasteReply,
 }: ProjectBriefTabProps) {
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [itemFilter, setItemFilter] = useState<'all' | 'open' | 'confirmed'>(
@@ -172,6 +178,16 @@ export function ProjectBriefTab({
   const [editingEffort, setEditingEffort] = useState(false);
   const [effortMinDraft, setEffortMinDraft] = useState('');
   const [effortMaxDraft, setEffortMaxDraft] = useState('');
+
+  const pastedReplies = useMemo(
+    () =>
+      messages.filter(
+        (m) =>
+          m.messageKind === 'intake_note' &&
+          m.metadataJson?.sourceType === 'pasted_reply',
+      ),
+    [messages],
+  );
 
   const segments = useMemo(
     () => buildHighlightedSegments(project.rawMessage, items, activeItemId),
@@ -697,25 +713,67 @@ export function ProjectBriefTab({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--t-hairline)] pt-4">
             <span className="text-[13px] text-[var(--t-text-muted)]">
-              Unsure what something means?
+              Got a client reply or need clarity?
             </span>
-            <button
-              type="button"
-              onClick={() =>
-                onAskAiDoubt(
-                  `Can you break down the technical requirements in ${project.clientName}'s original message in plain terms, and highlight anything subtle I might overlook?`,
-                )
-              }
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
-            >
-              <HelpCircle
-                className="h-3.5 w-3.5 text-[var(--t-accent)]"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-              <span>Ask AI to explain</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenPasteReply}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--t-primary)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
+              >
+                <MessageSquarePlus
+                  className="h-3.5 w-3.5"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span>Paste Client Reply</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onAskAiDoubt(
+                    `Can you break down the technical requirements in ${project.clientName}'s original message in plain terms, and highlight anything subtle I might overlook?`,
+                  )
+                }
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
+              >
+                <HelpCircle
+                  className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span>Ask AI to explain</span>
+              </button>
+            </div>
           </div>
+
+          {pastedReplies.length > 0 && (
+            <div className="space-y-2 border-t border-[var(--t-hairline)] pt-4">
+              <p className="home-font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--t-text-muted)]">
+                Follow-up Replies Added ({pastedReplies.length})
+              </p>
+              <div className="space-y-2">
+                {pastedReplies.slice(-3).map((reply) => {
+                  const ch =
+                    typeof reply.metadataJson?.channel === 'string'
+                      ? reply.metadataJson.channel
+                      : 'follow-up';
+                  return (
+                    <div
+                      key={reply.id}
+                      className="rounded-xl border border-[var(--t-hairline)] border-l-2 border-l-[var(--t-accent)] bg-[var(--t-surface-low)] px-3.5 py-2.5 text-[13px] text-[var(--t-text-secondary)]"
+                    >
+                      <span className="home-font-mono mr-2 text-[11px] font-semibold uppercase text-[var(--t-accent)]">
+                        {ch}
+                      </span>
+                      <span>{reply.content}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Structured Brief Breakdown */}

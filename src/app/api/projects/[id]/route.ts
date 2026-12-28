@@ -40,8 +40,11 @@ import {
   encryptClarificationQuestionFields,
   encryptProjectFields,
   encryptProjectMessageFields,
+  encryptWorkerJobPayload,
 } from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
+import { enqueueWorkerJob } from '@/lib/worker-queue';
+import { processClaimedWorkerJobById } from '@/lib/worker-runner';
 
 const uuidSchema = z.string().uuid();
 
@@ -95,6 +98,17 @@ const patchProjectSchema = z.object({
     })
     .optional(),
   createDraftRound: z.boolean().optional(),
+});
+
+const pastedReplyPatchSchema = z.object({
+  replyText: z
+    .string()
+    .trim()
+    .min(5, 'Paste at least a brief client reply message.')
+    .max(8000, 'Pasted reply is too long (max 8000 characters).'),
+  channel: z.enum(['email', 'whatsapp', 'slack', 'other']).default('email'),
+  targetLinkId: z.string().uuid().nullable().optional(),
+  markLinkSubmitted: z.boolean().optional().default(false),
 });
 
 async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
@@ -241,8 +255,11 @@ export async function PATCH(
   request: NextRequest,
   ctx: RouteContext<'/api/projects/[id]'>,
 ) {
+  const isPastedReplyAction =
+    request.nextUrl.searchParams.get('action') === 'pasted_reply';
+
   const guard = await requireSecuredWorkspaceRequest(request, {
-    rateLimitPool: 'workspace_write',
+    rateLimitPool: isPastedReplyAction ? 'ai_intake' : 'workspace_write',
     readJsonBody: true,
     maxBodyBytes: 64 * 1024,
   });
@@ -252,6 +269,157 @@ export async function PATCH(
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
     return Response.json({ error: 'Invalid project ID' }, { status: 400 });
+  }
+
+  if (isPastedReplyAction) {
+    const pastedParsed = pastedReplyPatchSchema.safeParse(rawBody);
+    if (!pastedParsed.success) {
+      return Response.json(
+        {
+          error:
+            pastedParsed.error.issues[0]?.message ||
+            'Invalid pasted reply payload.',
+        },
+        { status: 400 },
+      );
+    }
+
+    const db = getDb();
+    const [rawExisting] = await db
+      .select()
+      .from(projects)
+      .where(
+        and(
+          eq(projects.id, id),
+          eq(projects.workspaceId, workspaceCtx.workspace.id),
+        ),
+      )
+      .limit(1);
+
+    if (!rawExisting) {
+      return Response.json({ error: 'Project not found' }, { status: 404 });
+    }
+    const existing = decryptProjectRow(rawExisting);
+    const { replyText, channel, targetLinkId, markLinkSubmitted } =
+      pastedParsed.data;
+
+    if (targetLinkId) {
+      const [ownedLink] = await db
+        .select({ id: clarificationLinks.id })
+        .from(clarificationLinks)
+        .where(
+          and(
+            eq(clarificationLinks.id, targetLinkId),
+            eq(clarificationLinks.projectId, id),
+          ),
+        )
+        .limit(1);
+      if (!ownedLink) {
+        return Response.json(
+          { error: 'Selected clarification round not found.' },
+          { status: 404 },
+        );
+      }
+    }
+
+    const jobId = newId();
+    const now = new Date();
+    const channelLabel =
+      channel === 'whatsapp'
+        ? 'WhatsApp'
+        : channel === 'slack'
+          ? 'Slack'
+          : channel === 'email'
+            ? 'Email'
+            : 'Message';
+
+    const encryptedPayload = encryptWorkerJobPayload(jobId, id, {
+      sourceType: 'pasted_reply',
+      channel,
+      targetLinkId: targetLinkId ?? null,
+      markLinkSubmitted,
+      pastedReplyText: replyText,
+    });
+
+    await db.transaction(async (tx) => {
+      const intakeMsgId = newId();
+      const encMsg = encryptProjectMessageFields(intakeMsgId, id, {
+        content: replyText,
+        metadataJson: {
+          sourceType: 'pasted_reply',
+          channel,
+          targetLinkId: targetLinkId ?? null,
+        },
+      });
+      await tx.insert(projectMessages).values({
+        id: intakeMsgId,
+        projectId: id,
+        role: 'freelancer',
+        messageKind: 'intake_note',
+        content: encMsg.content,
+        metadataJson: encMsg.metadataJson as Record<string, unknown>,
+        createdAt: now,
+      });
+
+      if (targetLinkId && markLinkSubmitted) {
+        const encLinkPatch = encryptClarificationLinkFields(targetLinkId, id, {
+          clientNote: replyText,
+        });
+        await tx
+          .update(clarificationLinks)
+          .set({
+            status: 'submitted',
+            clientNote: encLinkPatch.clientNote ?? replyText,
+            submittedAt: now,
+          })
+          .where(
+            and(
+              eq(clarificationLinks.id, targetLinkId),
+              eq(clarificationLinks.projectId, id),
+              eq(clarificationLinks.status, 'active'),
+            ),
+          );
+      }
+
+      await tx.insert(activityEvents).values({
+        id: newId(),
+        workspaceId: workspaceCtx.workspace.id,
+        projectId: id,
+        eventType: 'client_replied',
+        title: `Pasted ${existing.clientName}'s reply (${channelLabel})`,
+        detail: `${replyText.slice(0, 110)}${replyText.length > 110 ? '…' : ''}`,
+        createdAt: now,
+      });
+
+      await enqueueWorkerJob(
+        {
+          id: jobId,
+          workspaceId: workspaceCtx.workspace.id,
+          projectId: id,
+          linkId: targetLinkId ?? null,
+          jobType: 'resolve_client_reply',
+          payload: encryptedPayload,
+        },
+        tx,
+      );
+    });
+
+    const workerStatus = await processClaimedWorkerJobById(
+      jobId,
+      `pasted-reply-${workspaceCtx.workspace.id.slice(0, 8)}-${Date.now()}`,
+    );
+
+    const detail = await loadScopedProjectDetail(
+      workspaceCtx.workspace.id,
+      id,
+    );
+    return withRateLimitHeaders(
+      Response.json({
+        ...detail,
+        workerStatus,
+      }),
+      rateLimit,
+    );
   }
 
   const parsed = patchProjectSchema.safeParse(rawBody);

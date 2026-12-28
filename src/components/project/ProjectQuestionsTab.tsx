@@ -7,6 +7,7 @@ import {
   Clock,
   ExternalLink,
   MessageSquare,
+  MessageSquarePlus,
   Plus,
   Sparkles,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ interface ProjectQuestionsTabProps {
   onCopyClientMessage: (link: RoomLink) => void;
   onOpenChatTab: () => void;
   onCreateDraftRound: () => Promise<void>;
+  onOpenPasteReplyForRound: (link: RoomLink) => void;
 }
 
 function getRoundBadge(status: string) {
@@ -61,6 +63,7 @@ export function ProjectQuestionsTab({
   onCopyClientMessage,
   onOpenChatTab,
   onCreateDraftRound,
+  onOpenPasteReplyForRound,
 }: ProjectQuestionsTabProps) {
   const orderedRounds = useMemo(
     () => [...links].sort((a, b) => a.roundNumber - b.roundNumber),
@@ -266,6 +269,25 @@ export function ProjectQuestionsTab({
                         aria-hidden="true"
                       />
                       <span>Edit &amp; Approve in AI Assistant</span>
+                    </button>
+                  )}
+
+                  {(activeRound.status === 'draft' ||
+                    activeRound.status === 'active' ||
+                    activeRound.questions.some(
+                      (q) => q.answerClarity !== 'confirmed',
+                    )) && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPasteReplyForRound(activeRound)}
+                      className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-control-border)] bg-[var(--t-surface-low)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)] hover:bg-[var(--t-surface-high)]"
+                    >
+                      <MessageSquarePlus
+                        className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                      <span>Paste Reply</span>
                     </button>
                   )}
                 </div>

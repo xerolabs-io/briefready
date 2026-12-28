@@ -6,6 +6,7 @@ import { newId } from '@/lib/ids';
 export type WorkerJobType = 'analyze_brief' | 'resolve_client_reply';
 
 export interface EnqueueWorkerJobInput {
+  id?: string;
   workspaceId: string;
   projectId: string;
   linkId?: string | null;
@@ -58,7 +59,7 @@ export async function enqueueWorkerJob(
   const [job] = await executor
     .insert(workerJobs)
     .values({
-      id: newId(),
+      id: input.id ?? newId(),
       workspaceId: input.workspaceId,
       projectId: input.projectId,
       linkId: input.linkId ?? null,

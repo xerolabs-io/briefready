@@ -558,7 +558,7 @@ export function ProjectChatTab({
                   onKeyDown={handleKeyDown}
                   disabled={sendingChat}
                   placeholder="Ask AI assistant — doubts, Agreement PDF, or client email..."
-                  className="max-h-28 min-h-[24px] flex-1 resize-none border-0 bg-transparent py-1.5 text-[14px] leading-snug text-[var(--t-text-strong)] placeholder:text-[var(--t-text-muted)] focus:outline-none focus:ring-0 focus-visible:outline-none"
+                  className="max-h-28 min-h-[24px] flex-1 resize-none border-0 bg-transparent py-1.5 text-[14px] leading-snug text-[var(--t-text-strong)] placeholder:text-[var(--t-text-muted)] !outline-none focus:!outline-none focus:ring-0 focus-visible:!outline-none"
                 />
 
                 <button

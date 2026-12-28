@@ -12,6 +12,7 @@ import {
   workerJobs,
   type BriefDiff,
   type BriefSnapshot,
+  type ClarificationLink,
   type WorkerJob,
 } from '@/db/schema';
 import {
@@ -29,8 +30,10 @@ import {
   decryptClarificationLinkRow,
   decryptClarificationQuestionRow,
   decryptProjectRow,
+  decryptWorkerJobPayload,
   encryptBriefItemFields,
   encryptBriefVersionFields,
+  encryptClarificationQuestionFields,
   encryptProjectFields,
   encryptProjectMessageFields,
 } from '@/lib/security/project-crypto';
@@ -41,7 +44,18 @@ async function executeResolveClientReplyJob(
   job: WorkerJob,
   signal?: AbortSignal,
 ): Promise<void> {
-  if (!job.linkId) {
+  const decryptedPayload = decryptWorkerJobPayload(
+    job.id,
+    job.projectId,
+    job.payload,
+  );
+  const isPastedReply = decryptedPayload.sourceType === 'pasted_reply';
+  const pastedReplyText =
+    typeof decryptedPayload.pastedReplyText === 'string'
+      ? decryptedPayload.pastedReplyText
+      : null;
+
+  if (!isPastedReply && !job.linkId) {
     throw new Error('resolve_client_reply job is missing linkId');
   }
 
@@ -58,16 +72,19 @@ async function executeResolveClientReplyJob(
   }
   const project = decryptProjectRow(rawProject);
 
-  const [rawLink] = await db
-    .select()
-    .from(clarificationLinks)
-    .where(eq(clarificationLinks.id, job.linkId))
-    .limit(1);
-
-  if (!rawLink) {
-    return;
+  let link: ClarificationLink | null = null;
+  if (job.linkId) {
+    const [rawLink] = await db
+      .select()
+      .from(clarificationLinks)
+      .where(eq(clarificationLinks.id, job.linkId))
+      .limit(1);
+    if (rawLink) {
+      link = decryptClarificationLinkRow(rawLink);
+    } else if (!isPastedReply) {
+      return;
+    }
   }
-  const link = decryptClarificationLinkRow(rawLink);
 
   const [rawCurrentItems, rawRoundQuestions, projectTasks] = await Promise.all([
     db
@@ -75,11 +92,13 @@ async function executeResolveClientReplyJob(
       .from(briefItems)
       .where(eq(briefItems.projectId, project.id))
       .orderBy(asc(briefItems.sortOrder)),
-    db
-      .select()
-      .from(clarificationQuestions)
-      .where(eq(clarificationQuestions.linkId, link.id))
-      .orderBy(asc(clarificationQuestions.priorityOrder)),
+    link
+      ? db
+          .select()
+          .from(clarificationQuestions)
+          .where(eq(clarificationQuestions.linkId, link.id))
+          .orderBy(asc(clarificationQuestions.priorityOrder))
+      : Promise.resolve([]),
     db
       .select()
       .from(tasks)
@@ -93,14 +112,17 @@ async function executeResolveClientReplyJob(
   );
 
   const context: ReplyResolutionContext = {
+    mode: isPastedReply ? 'pasted_reply' : 'client_link_reply',
     projectTitle: project.title,
     clientName: project.clientName,
-    roundNumber: link.roundNumber,
+    roundNumber: link?.roundNumber ?? 0,
     rawMessage: project.rawMessage,
     currentSummary: project.summary,
     currentDeadlineText: project.deadlineText,
     currentBudgetText: project.budgetText,
-    clientNote: link.clientNote,
+    clientNote: isPastedReply
+      ? (pastedReplyText ?? link?.clientNote ?? null)
+      : (link?.clientNote ?? null),
     items: currentItems.map((i) => ({
       id: i.id,
       category: i.category,
@@ -182,17 +204,32 @@ async function executeResolveClientReplyJob(
     const nextVersion = latestProject.currentVersion + 1;
     const now = new Date();
 
-    // 1. Update question clarity evaluations
-    for (const ev of resolution.questionEvaluations) {
-      await tx
-        .update(clarificationQuestions)
-        .set({ answerClarity: ev.answerClarity })
-        .where(
-          and(
-            eq(clarificationQuestions.id, ev.questionId),
-            eq(clarificationQuestions.linkId, link.id),
-          ),
-        );
+    // 1. Update question clarity evaluations (+ extracted answers for pasted replies)
+    if (link) {
+      for (const ev of resolution.questionEvaluations) {
+        if (ev.answerClarity === 'not_addressed') continue;
+        const qPatch: Partial<typeof clarificationQuestions.$inferInsert> = {
+          answerClarity: ev.answerClarity,
+        };
+        if (isPastedReply && ev.extractedAnswer) {
+          const encAnswer = encryptClarificationQuestionFields(
+            ev.questionId,
+            link.id,
+            { answerText: ev.extractedAnswer },
+          );
+          qPatch.answerText = encAnswer.answerText ?? ev.extractedAnswer;
+          qPatch.answeredAt = now;
+        }
+        await tx
+          .update(clarificationQuestions)
+          .set(qPatch)
+          .where(
+            and(
+              eq(clarificationQuestions.id, ev.questionId),
+              eq(clarificationQuestions.linkId, link.id),
+            ),
+          );
+      }
     }
 
     // 2. Apply verified updates to unlocked brief items & build diff
@@ -358,6 +395,7 @@ async function executeResolveClientReplyJob(
 
     const combinedSignalText = [
       latestProject.rawMessage,
+      isPastedReply ? (pastedReplyText ?? '') : '',
       updatedDeadlineText !== 'To be confirmed' ? updatedDeadlineText : '',
       updatedBudgetText !== 'To be confirmed' ? updatedBudgetText : '',
     ]
@@ -428,10 +466,12 @@ async function executeResolveClientReplyJob(
       })
       .where(eq(projects.id, project.id));
 
+    const versionSourceType = isPastedReply ? 'pasted_reply' : 'client_link_reply';
+
     const integritySig = signBriefVersion({
       projectId: project.id,
       versionNumber: nextVersion,
-      sourceType: 'client_link_reply',
+      sourceType: versionSourceType,
       snapshotJson: snapshot,
       diffJson: diff,
     });
@@ -446,7 +486,7 @@ async function executeResolveClientReplyJob(
       id: versionId,
       projectId: project.id,
       versionNumber: nextVersion,
-      sourceType: 'client_link_reply',
+      sourceType: versionSourceType,
       snapshotJson: encVersion.snapshotJson as BriefSnapshot,
       diffJson: encVersion.diffJson as BriefDiff,
       integritySig,
@@ -470,7 +510,7 @@ async function executeResolveClientReplyJob(
       workspaceId: latestProject.workspaceId,
       projectId: project.id,
       eventType: 'version_updated',
-      title: `Brief updated from ${latestProject.clientName}'s reply`,
+      title: `Brief updated from ${latestProject.clientName}'s ${isPastedReply ? 'pasted reply' : 'reply'}`,
       detail: summaryParts,
       createdAt: now,
     });
@@ -478,8 +518,13 @@ async function executeResolveClientReplyJob(
     const messageId = newId();
     const messageMeta = {
       providerUsed: resolution.providerUsed,
-      roundNumber: link.roundNumber,
+      roundNumber: link?.roundNumber ?? null,
       versionNumber: nextVersion,
+      sourceType: versionSourceType,
+      channel:
+        typeof decryptedPayload.channel === 'string'
+          ? decryptedPayload.channel
+          : null,
     };
     const encMessage = encryptProjectMessageFields(messageId, project.id, {
       content: resolution.freelancerDigest,

@@ -628,3 +628,28 @@ export function decryptProjectDocumentFields<
   ) as T;
 }
 export const decryptProjectDocumentRow = decryptProjectDocumentFields;
+
+export function encryptWorkerJobPayload(
+  jobId: string,
+  projectId: string,
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  return encryptJsonField(
+    payload,
+    buildFieldAad('worker_jobs', 'payload', jobId, projectId),
+  ) as unknown as Record<string, unknown>;
+}
+
+export function decryptWorkerJobPayload(
+  jobId: string,
+  projectId: string,
+  payload: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return {};
+  }
+  return decryptJsonField<Record<string, unknown>>(
+    payload as Record<string, unknown> | EncryptedJsonEnvelope,
+    buildFieldAad('worker_jobs', 'payload', jobId, projectId),
+  );
+}

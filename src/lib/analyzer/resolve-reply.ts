@@ -24,7 +24,8 @@ const resolutionAiSchema = z.object({
     .array(
       z.object({
         questionId: z.string().trim().min(1),
-        answerClarity: z.enum(['confirmed', 'still_unclear']),
+        answerClarity: z.enum(['confirmed', 'still_unclear', 'not_addressed']),
+        extractedAnswer: z.string().trim().max(400).nullable().optional(),
         reason: z.string().trim().max(300).optional(),
       }),
     )
@@ -79,6 +80,7 @@ const resolutionAiSchema = z.object({
 });
 
 export interface ReplyResolutionContext {
+  mode?: 'client_link_reply' | 'pasted_reply';
   projectTitle: string;
   clientName: string;
   roundNumber: number;
@@ -119,7 +121,8 @@ export interface ResolvedReplyOutput {
   budgetText: string | null;
   questionEvaluations: Array<{
     questionId: string;
-    answerClarity: 'confirmed' | 'still_unclear';
+    answerClarity: 'confirmed' | 'still_unclear' | 'not_addressed';
+    extractedAnswer?: string | null;
   }>;
   itemUpdates: Array<{
     itemId: string;
@@ -197,30 +200,43 @@ export function isVagueClientAnswer(answerText: string): boolean {
   return false;
 }
 
-function buildSystemPrompt(): string {
+function buildSystemPrompt(
+  mode: 'client_link_reply' | 'pasted_reply' = 'client_link_reply',
+): string {
+  const intro =
+    mode === 'pasted_reply'
+      ? 'A freelancer just pasted a direct follow-up reply from the client (email, WhatsApp, or chat). Your job is to merge confirmed details from that pasted reply into the structured project brief, evaluate any open clarification questions against the pasted message, and update blocked tasks accurately.'
+      : 'A client just submitted answers to a clarification round. Your job is to merge their verified answers into the structured project brief, evaluate clarity strictly, and update blocked tasks accurately.';
+
+  const questionRules =
+    mode === 'pasted_reply'
+      ? `   - For listed open questions: if the pasted reply clearly answers a question, set answerClarity to "confirmed" and include a concise verbatim/grounded "extractedAnswer". If it touches on it vaguely ("ASAP", "TBD"), set "still_unclear" with "extractedAnswer". If the pasted reply does not mention that question at all (partial reply), set answerClarity to "not_addressed" and omit extractedAnswer.`
+      : `   - If the client gave a vague non-answer (e.g., "ASAP", "later", "TBD", "not sure", "whatever you recommend", "flexible"), set answerClarity to "still_unclear" and keep related brief items as "unclear" (never promote vague answers to "confirmed").
+   - If the client provided a clear, specific answer (exact date, budget figure/range, concrete deliverable scope, or explicit owner like "we have Figma ready"), set answerClarity to "confirmed".`;
+
   return `You are BriefReady's anti-assumption Client Reply Resolver for freelancers.
-A client just submitted answers to a clarification round. Your job is to merge their verified answers into the structured project brief, evaluate clarity strictly, and update blocked tasks accurately.
+${intro}
 
 STRICT ANTI-ASSUMPTION RULES:
 1. NEVER invent details the client did not state.
 2. EVALUATE CLARITY HONESTLY:
-   - If the client gave a vague non-answer (e.g., "ASAP", "later", "TBD", "not sure", "whatever you recommend", "flexible"), set answerClarity to "still_unclear" and keep related brief items as "unclear" (never promote vague answers to "confirmed").
-   - If the client provided a clear, specific answer (exact date, budget figure/range, concrete deliverable scope, or explicit owner like "we have Figma ready"), set answerClarity to "confirmed".
+${questionRules}
 3. RESPECT LOCKED ITEMS: Do NOT modify brief items marked lockedByFreelancer: true.
-4. EXACT REPLY QUOTES: For every itemUpdate or newItem marked "confirmed", copy verbatimAnswerQuote character-for-character from the client's answer text or clientNote.
-5. DEADLINE & BUDGET: Return deadlineText / budgetText ONLY if the client explicitly stated or clarified them in their answers (otherwise return null so existing values stay intact).
+4. EXACT REPLY QUOTES: For every itemUpdate or newItem marked "confirmed", copy verbatimAnswerQuote character-for-character from the client's reply text.
+5. DEADLINE & BUDGET: Return deadlineText / budgetText ONLY if the client explicitly stated or clarified them in their reply (otherwise return null so existing values stay intact).
 6. TASKS: Flip blocked_waiting_on_client tasks to ready_to_start ONLY when the requirement they depend on is now resolved. Leave "done" tasks untouched.
 7. FREELANCER DIGEST: Write a concise, helpful Markdown update (2-4 bullet points) for the freelancer's Project Room chat summarizing what changed, which tasks unblocked, and what (if anything) still needs follow-up.
 
 Return ONLY valid JSON matching:
 {
-  "summary": "Updated 1-2 sentence project summary reflecting confirmed client answers",
+  "summary": "Updated 1-2 sentence project summary reflecting confirmed client details",
   "deadlineText": "Concrete confirmed deadline string or null",
   "budgetText": "Concrete confirmed budget string or null",
   "questionEvaluations": [
     {
       "questionId": "uuid",
-      "answerClarity": "confirmed | still_unclear",
+      "answerClarity": "${mode === 'pasted_reply' ? 'confirmed | still_unclear | not_addressed' : 'confirmed | still_unclear'}",
+      "extractedAnswer": "concise grounded answer from pasted reply or null",
       "reason": "short reason"
     }
   ],
@@ -261,6 +277,7 @@ Return ONLY valid JSON matching:
 }
 
 function buildUserPrompt(ctx: ReplyResolutionContext): string {
+  const mode = ctx.mode ?? 'client_link_reply';
   const itemsBlock = ctx.items
     .map(
       (i) =>
@@ -271,7 +288,7 @@ function buildUserPrompt(ctx: ReplyResolutionContext): string {
   const qaBlock = ctx.questions
     .map(
       (q) =>
-        `Q${q.priorityOrder} (questionId=${q.id}, briefItemId=${q.briefItemId ?? 'none'}):\n  Asked: ${q.questionText}\n  Client Answer: ${q.answerText}`,
+        `Q${q.priorityOrder} (questionId=${q.id}, briefItemId=${q.briefItemId ?? 'none'}):\n  Asked: ${q.questionText}\n  Client Answer: ${q.answerText || '(no form answer yet — check pasted follow-up reply below)'}`,
     )
     .join('\n\n');
 
@@ -282,7 +299,7 @@ function buildUserPrompt(ctx: ReplyResolutionContext): string {
     )
     .join('\n');
 
-  return `PROJECT: ${ctx.projectTitle} (Client: ${ctx.clientName}, Round ${ctx.roundNumber})
+  return `PROJECT: ${ctx.projectTitle} (Client: ${ctx.clientName}, Round ${ctx.roundNumber}, Mode: ${mode})
 CURRENT SUMMARY: ${ctx.currentSummary ?? 'None'}
 CURRENT TIMELINE: ${ctx.currentDeadlineText}
 CURRENT BUDGET: ${ctx.currentBudgetText}
@@ -293,11 +310,19 @@ ${itemsBlock || '(none)'}
 CURRENT TASKS:
 ${tasksBlock || '(none)'}
 
-CLIENT SUBMITTED ANSWERS (copy verbatimAnswerQuote strictly from these answers or clientNote):
-${qaBlock}
+${
+  mode === 'pasted_reply'
+    ? `OPEN CLARIFICATION QUESTIONS (evaluate against the pasted follow-up reply below; use "not_addressed" if unmentioned):
+${qaBlock || '(none)'}
+
+CLIENT PASTED FOLLOW-UP REPLY (copy verbatimAnswerQuote strictly from this message):
+${ctx.clientNote?.trim() || '(none)'}`
+    : `CLIENT SUBMITTED ANSWERS (copy verbatimAnswerQuote strictly from these answers or clientNote):
+${qaBlock || '(none)'}
 
 CLIENT EXTRA NOTE:
-${ctx.clientNote?.trim() || '(none)'}`;
+${ctx.clientNote?.trim() || '(none)'}`
+}`;
 }
 
 async function callGemini(
@@ -331,7 +356,7 @@ async function callGemini(
                 signal,
                 body: JSON.stringify({
                   systemInstruction: {
-                    parts: [{ text: buildSystemPrompt() }],
+                    parts: [{ text: buildSystemPrompt(ctx.mode ?? 'client_link_reply') }],
                   },
                   contents: [
                     {
@@ -428,7 +453,10 @@ async function callOpenRouter(
                   model: preferred,
                   temperature: 0.1,
                   messages: [
-                    { role: 'system', content: buildSystemPrompt() },
+                    {
+                      role: 'system',
+                      content: buildSystemPrompt(ctx.mode ?? 'client_link_reply'),
+                    },
                     { role: 'user', content: buildUserPrompt(ctx) },
                   ],
                 }),
@@ -476,9 +504,196 @@ async function callOpenRouter(
   }
 }
 
+function findTargetItemForField(
+  items: ReplyResolutionContext['items'],
+  kind: 'deadline' | 'budget' | 'assets',
+) {
+  if (kind === 'deadline') {
+    return items.find(
+      (i) =>
+        i.fieldKey === 'deadline' || /deadline|timeline|launch/i.test(i.label),
+    );
+  }
+  if (kind === 'budget') {
+    return items.find(
+      (i) => i.fieldKey === 'budget' || /budget|cost|price/i.test(i.label),
+    );
+  }
+  return items.find(
+    (i) =>
+      i.fieldKey === 'design_assets' ||
+      /figma|design|asset|copy|branding/i.test(i.label),
+  );
+}
+
+function buildDeterministicPastedReplyResolution(
+  ctx: ReplyResolutionContext,
+): ResolvedReplyOutput {
+  const replyText = (ctx.clientNote ?? '').trim();
+  const signals = scanMessageSignals(replyText);
+
+  const dateMatch = EXPLICIT_DATE_OR_TIMELINE_PATTERN.exec(replyText);
+  const budgetPhraseMatch =
+    /(?:[$€£₹]\s?\d[\d,]*(?:\.\d{1,2})?(?:\s*[kK])?(?:\s*(?:fixed|total|max|budget|usd|eur|inr|\/hr|hourly))?|\b\d[\d,]*(?:\.\d{1,2})?\s*(?:usd|eur|inr|dollars?|bucks|per\s+hour|\/hr|hourly|fixed))/i.exec(
+      replyText,
+    );
+  const assetsMatch =
+    /\b(?:figma|design\s+files?|wireframes?|copy|content|assets?)\b[^.!?\n]{0,45}\b(?:ready|shared|in\s+drive|attached|done|finalized|uploaded)\b/i.exec(
+      replyText,
+    );
+
+  const nextDeadlineText = dateMatch?.[0]?.trim().slice(0, 140) ?? null;
+  const nextBudgetText = budgetPhraseMatch?.[0]?.trim().slice(0, 140) ?? null;
+  const nextAssetsText = assetsMatch?.[0]?.trim().slice(0, 140) ?? null;
+
+  const itemUpdates: ResolvedReplyOutput['itemUpdates'] = [];
+  const confirmedItemIds = new Set<string>(
+    ctx.items.filter((i) => i.status === 'confirmed').map((i) => i.id),
+  );
+  const updatedItemIds = new Set<string>();
+
+  const deadlineItem = findTargetItemForField(ctx.items, 'deadline');
+  if (nextDeadlineText && deadlineItem && !deadlineItem.isLockedByFreelancer) {
+    itemUpdates.push({
+      itemId: deadlineItem.id,
+      newValue: nextDeadlineText,
+      newStatus: 'confirmed',
+      verbatimQuote: nextDeadlineText,
+    });
+    updatedItemIds.add(deadlineItem.id);
+    confirmedItemIds.add(deadlineItem.id);
+  }
+
+  const budgetItem = findTargetItemForField(ctx.items, 'budget');
+  if (nextBudgetText && budgetItem && !budgetItem.isLockedByFreelancer) {
+    itemUpdates.push({
+      itemId: budgetItem.id,
+      newValue: nextBudgetText,
+      newStatus: 'confirmed',
+      verbatimQuote: nextBudgetText,
+    });
+    updatedItemIds.add(budgetItem.id);
+    confirmedItemIds.add(budgetItem.id);
+  }
+
+  const assetsItem = findTargetItemForField(ctx.items, 'assets');
+  if (nextAssetsText && assetsItem && !assetsItem.isLockedByFreelancer) {
+    itemUpdates.push({
+      itemId: assetsItem.id,
+      newValue: nextAssetsText,
+      newStatus: 'confirmed',
+      verbatimQuote: nextAssetsText,
+    });
+    updatedItemIds.add(assetsItem.id);
+    confirmedItemIds.add(assetsItem.id);
+  }
+
+  const questionEvaluations: ResolvedReplyOutput['questionEvaluations'] =
+    ctx.questions.map((q) => {
+      const qLower = q.questionText.toLowerCase();
+      if (/deadline|date|launch|timeline|when/.test(qLower)) {
+        if (nextDeadlineText) {
+          return {
+            questionId: q.id,
+            answerClarity: 'confirmed',
+            extractedAnswer: nextDeadlineText,
+          };
+        }
+        if (signals.urgencyMatches.length > 0) {
+          return {
+            questionId: q.id,
+            answerClarity: 'still_unclear',
+            extractedAnswer: signals.urgencyMatches[0].phrase,
+          };
+        }
+      }
+
+      if (/budget|price|cost|rate|estimate/.test(qLower)) {
+        if (nextBudgetText) {
+          return {
+            questionId: q.id,
+            answerClarity: 'confirmed',
+            extractedAnswer: nextBudgetText,
+          };
+        }
+        if (/flexible|tbd|tight|later|depends/i.test(replyText)) {
+          return {
+            questionId: q.id,
+            answerClarity: 'still_unclear',
+            extractedAnswer: 'Client kept budget flexible / TBD',
+          };
+        }
+      }
+
+      if (/figma|design|asset|copy|wireframe/.test(qLower) && nextAssetsText) {
+        return {
+          questionId: q.id,
+          answerClarity: 'confirmed',
+          extractedAnswer: nextAssetsText,
+        };
+      }
+
+      return {
+        questionId: q.id,
+        answerClarity: 'not_addressed',
+        extractedAnswer: null,
+      };
+    });
+
+  const taskUpdates: ResolvedReplyOutput['taskUpdates'] = [];
+  for (const task of ctx.tasks) {
+    if (
+      task.status === 'blocked_waiting_on_client' &&
+      task.briefItemId &&
+      confirmedItemIds.has(task.briefItemId) &&
+      updatedItemIds.has(task.briefItemId)
+    ) {
+      taskUpdates.push({
+        taskId: task.id,
+        newStatus: 'ready_to_start',
+      });
+    }
+  }
+
+  const confirmedUpdates = itemUpdates.filter((u) => u.newStatus === 'confirmed').length;
+  const summary =
+    confirmedUpdates > 0
+      ? `${ctx.clientName} sent a follow-up reply confirming ${confirmedUpdates} brief detail${confirmedUpdates === 1 ? '' : 's'} for ${ctx.projectTitle}.`
+      : `Follow-up reply from ${ctx.clientName} logged; concrete timeline or budget specifics still need confirmation.`;
+
+  const digestLines = [
+    `**Pasted client reply from ${ctx.clientName} processed:**`,
+    confirmedUpdates > 0
+      ? `- **${confirmedUpdates}** brief detail${confirmedUpdates === 1 ? '' : 's'} updated from client quote${nextDeadlineText ? ` (Deadline: ${nextDeadlineText})` : ''}${nextBudgetText ? ` (Budget: ${nextBudgetText})` : ''}`
+      : '- No concrete deadline or budget figures found yet; vague phrases remain open',
+    ...(taskUpdates.length > 0
+      ? [
+          `- **${taskUpdates.length}** previously blocked task${taskUpdates.length === 1 ? '' : 's'} unblocked to ready`,
+        ]
+      : []),
+  ];
+
+  return {
+    summary,
+    deadlineText: nextDeadlineText,
+    budgetText: nextBudgetText,
+    questionEvaluations,
+    itemUpdates,
+    newItems: [],
+    taskUpdates,
+    newTasks: [],
+    freelancerDigest: digestLines.join('\n'),
+    providerUsed: 'fallback',
+  };
+}
+
 function buildDeterministicResolution(
   ctx: ReplyResolutionContext,
 ): ResolvedReplyOutput {
+  if (ctx.mode === 'pasted_reply') {
+    return buildDeterministicPastedReplyResolution(ctx);
+  }
+
   const questionEvaluations: ResolvedReplyOutput['questionEvaluations'] = [];
   const itemUpdates: ResolvedReplyOutput['itemUpdates'] = [];
   const taskUpdates: ResolvedReplyOutput['taskUpdates'] = [];
@@ -657,41 +872,82 @@ export async function resolveClientReply(
     .filter(Boolean)
     .join('\n\n');
 
-  // 1. Evaluate question clarity with deterministic anti-vague safety net
-  const evaluatedMap = new Map<string, 'confirmed' | 'still_unclear'>();
-  for (const ev of data.questionEvaluations) {
-    const q = questionById.get(ev.questionId);
-    if (!q) continue;
-    const forcedUnclear = isVagueClientAnswer(q.answerText);
-    evaluatedMap.set(
-      q.id,
-      forcedUnclear ? 'still_unclear' : ev.answerClarity,
-    );
-  }
-  for (const q of ctx.questions) {
-    if (!evaluatedMap.has(q.id)) {
-      evaluatedMap.set(
-        q.id,
-        isVagueClientAnswer(q.answerText) ? 'still_unclear' : 'confirmed',
-      );
-    }
-  }
-
-  const questionEvaluations = ctx.questions.map((q) => ({
-    questionId: q.id,
-    answerClarity: evaluatedMap.get(q.id) ?? ('still_unclear' as const),
-  }));
-
-  // Track which brief items are explicitly tied to vague answers
+  // 1. Evaluate question clarity with mode-aware safety net
+  const mode = ctx.mode ?? 'client_link_reply';
+  const aiEvalByQid = new Map(
+    data.questionEvaluations.map((ev) => [ev.questionId, ev]),
+  );
+  const questionEvaluations: ResolvedReplyOutput['questionEvaluations'] = [];
   const vagueLinkedItemIds = new Set<string>();
   const confirmedLinkedAnswers = new Map<string, string>();
-  for (const q of ctx.questions) {
-    const clarity = evaluatedMap.get(q.id);
-    if (q.briefItemId) {
-      if (clarity === 'still_unclear') {
-        vagueLinkedItemIds.add(q.briefItemId);
-      } else {
-        confirmedLinkedAnswers.set(q.briefItemId, q.answerText.trim());
+
+  if (mode === 'pasted_reply') {
+    for (const q of ctx.questions) {
+      const ev = aiEvalByQid.get(q.id);
+      if (!ev || ev.answerClarity === 'not_addressed') {
+        questionEvaluations.push({
+          questionId: q.id,
+          answerClarity: 'not_addressed',
+          extractedAnswer: null,
+        });
+        continue;
+      }
+
+      const rawExtracted = ev.extractedAnswer?.trim() || q.answerText.trim();
+      const verifiedQuote = verifyQuoteInText(replyCorpus, rawExtracted);
+      const effectiveAnswer = verifiedQuote?.verbatimQuote ?? rawExtracted;
+      const isVague = !effectiveAnswer || isVagueClientAnswer(effectiveAnswer);
+      const finalClarity: 'confirmed' | 'still_unclear' =
+        ev.answerClarity === 'confirmed' && !isVague
+          ? 'confirmed'
+          : 'still_unclear';
+
+      questionEvaluations.push({
+        questionId: q.id,
+        answerClarity: finalClarity,
+        extractedAnswer: effectiveAnswer ? effectiveAnswer.slice(0, 380) : null,
+      });
+
+      if (q.briefItemId) {
+        if (finalClarity === 'still_unclear') {
+          vagueLinkedItemIds.add(q.briefItemId);
+        } else if (effectiveAnswer) {
+          confirmedLinkedAnswers.set(q.briefItemId, effectiveAnswer);
+        }
+      }
+    }
+  } else {
+    const evaluatedMap = new Map<string, 'confirmed' | 'still_unclear'>();
+    for (const ev of data.questionEvaluations) {
+      const q = questionById.get(ev.questionId);
+      if (!q || ev.answerClarity === 'not_addressed') continue;
+      const forcedUnclear = isVagueClientAnswer(q.answerText);
+      evaluatedMap.set(
+        q.id,
+        forcedUnclear ? 'still_unclear' : ev.answerClarity,
+      );
+    }
+    for (const q of ctx.questions) {
+      if (!evaluatedMap.has(q.id)) {
+        evaluatedMap.set(
+          q.id,
+          isVagueClientAnswer(q.answerText) ? 'still_unclear' : 'confirmed',
+        );
+      }
+    }
+
+    for (const q of ctx.questions) {
+      const clarity = evaluatedMap.get(q.id) ?? ('still_unclear' as const);
+      questionEvaluations.push({
+        questionId: q.id,
+        answerClarity: clarity,
+      });
+      if (q.briefItemId) {
+        if (clarity === 'still_unclear') {
+          vagueLinkedItemIds.add(q.briefItemId);
+        } else {
+          confirmedLinkedAnswers.set(q.briefItemId, q.answerText.trim());
+        }
       }
     }
   }

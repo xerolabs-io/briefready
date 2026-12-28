@@ -15,6 +15,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
+import {
+  PasteClientReplyModal,
+  type PastedReplyChannel,
+} from '@/components/project/PasteClientReplyModal';
 import { ProjectBriefTab } from '@/components/project/ProjectBriefTab';
 import { ProjectChatTab } from '@/components/project/ProjectChatTab';
 import { ProjectQuestionsTab } from '@/components/project/ProjectQuestionsTab';
@@ -27,6 +31,7 @@ import type {
   RoomTask,
   RoomVersion,
 } from '@/components/project/types';
+import { markWorkspaceMutated } from '@/lib/client-cache';
 import { signedFetch } from '@/lib/security/signed-fetch';
 
 type ProjectTabId = 'chat' | 'brief' | 'questions';
@@ -101,6 +106,8 @@ export function ProjectRoom({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [pasteReplyOpen, setPasteReplyOpen] = useState(false);
+  const [pasteTargetLink, setPasteTargetLink] = useState<RoomLink | null>(null);
 
   const activeLink = links.find((l) => l.status === 'active') ?? null;
   const statusPill = getHeaderStatusPill(project, links);
@@ -273,6 +280,70 @@ export function ProjectRoom({
       router.push('/projects');
       router.refresh();
     } else {
+      setBusyAction(null);
+    }
+  }
+
+  async function handlePasteClientReplySubmit(payload: {
+    replyText: string;
+    channel: PastedReplyChannel;
+    targetLinkId: string | null;
+    markLinkSubmitted: boolean;
+  }): Promise<{ ok: boolean; error?: string }> {
+    setBusyAction('pasted-reply');
+    setFeedback(null);
+    try {
+      const res = await signedFetch(
+        `/api/projects/${project.id}?action=pasted_reply`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        workerStatus?: string;
+        project?: RoomProject;
+        items?: RoomItem[];
+        links?: RoomLink[];
+        versions?: RoomVersion[];
+        tasks?: RoomTask[];
+        messages?: RoomMessage[];
+        documents?: RoomDocument[];
+      };
+
+      if (!res.ok || !data.project) {
+        return {
+          ok: false,
+          error: data.error || 'Could not process pasted reply.',
+        };
+      }
+
+      applyServerDetail({
+        project: data.project,
+        items: data.items ?? [],
+        links: data.links ?? [],
+        versions: data.versions ?? [],
+        tasks: data.tasks ?? [],
+        messages: data.messages,
+        documents: data.documents,
+      });
+
+      markWorkspaceMutated();
+      router.refresh();
+      setFeedback(
+        data.workerStatus === 'completed'
+          ? `Brief updated to v${data.project.currentVersion} from ${project.clientName}'s reply.`
+          : 'Reply saved — brief diff queued for automatic retry.',
+      );
+      return { ok: true };
+    } catch {
+      return {
+        ok: false,
+        error: 'Network error while running diff worker.',
+      };
+    } finally {
       setBusyAction(null);
     }
   }
@@ -516,6 +587,7 @@ export function ProjectRoom({
           versions={versions}
           tasks={tasksList}
           documents={documentsList}
+          messages={messages}
           weeklyCapacityHours={weeklyCapacityHours}
           committedHoursElsewhere={committedHoursElsewhere}
           busyAction={busyAction}
@@ -538,6 +610,10 @@ export function ProjectRoom({
             setActiveTab('chat');
             void handleSendMessage(prompt);
           }}
+          onOpenPasteReply={() => {
+            setPasteTargetLink(null);
+            setPasteReplyOpen(true);
+          }}
         />
       )}
 
@@ -549,6 +625,10 @@ export function ProjectRoom({
           copiedLinkId={copiedLinkId}
           onCopyClientMessage={handleCopyClientMessage}
           onOpenChatTab={() => setActiveTab('chat')}
+          onOpenPasteReplyForRound={(round) => {
+            setPasteTargetLink(round);
+            setPasteReplyOpen(true);
+          }}
           onCreateDraftRound={() =>
             patchProject(
               { createDraftRound: true },
@@ -568,6 +648,18 @@ export function ProjectRoom({
           onConfirm={handleDeleteConfirmed}
         />
       )}
+
+      <PasteClientReplyModal
+        open={pasteReplyOpen}
+        clientName={project.clientName}
+        projectTitle={project.title}
+        targetLink={pasteTargetLink}
+        onClose={() => {
+          setPasteReplyOpen(false);
+          setPasteTargetLink(null);
+        }}
+        onSubmit={handlePasteClientReplySubmit}
+      />
     </div>
   );
 }
