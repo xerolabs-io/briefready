@@ -58,11 +58,13 @@ export function LandingHeroAuthCta({ clerkEnabled }: LandingHeroAuthCtaProps) {
 interface LandingDemoStartButtonProps {
   label?: string;
   variant?: 'primary' | 'secondary';
+  redirectTo?: string;
 }
 
 export function LandingDemoStartButton({
   label = 'Try the demo',
   variant = 'secondary',
+  redirectTo,
 }: LandingDemoStartButtonProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +80,8 @@ export function LandingDemoStartButton({
       await clearLocalSigningKey().catch(() => undefined);
       const res = await fetch('/api/demo/start', {
         method: 'POST',
+        headers: redirectTo ? { 'Content-Type': 'application/json' } : undefined,
+        body: redirectTo ? JSON.stringify({ redirectTo }) : undefined,
         signal: controller.signal,
       });
       const data = (await res.json().catch(() => ({}))) as {

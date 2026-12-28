@@ -4,6 +4,7 @@ import { DemoStartButton } from '@/components/DemoStartButton';
 interface DemoAccessCardProps {
   mode: 'sign-in' | 'sign-up';
   disabled?: boolean;
+  redirectTo?: string;
 }
 
 const DEMO_SCENARIOS = [
@@ -12,7 +13,11 @@ const DEMO_SCENARIOS = [
   'Ready to build (resolved scope diff & tracked deliverables)',
 ];
 
-export function DemoAccessCard({ mode, disabled = false }: DemoAccessCardProps) {
+export function DemoAccessCard({
+  mode,
+  disabled = false,
+  redirectTo,
+}: DemoAccessCardProps) {
   const heading =
     mode === 'sign-in'
       ? 'Explore without signing in'
@@ -56,6 +61,7 @@ export function DemoAccessCard({ mode, disabled = false }: DemoAccessCardProps) 
           label="Try the demo"
           variant="primary"
           disabled={disabled}
+          redirectTo={redirectTo}
         />
       </div>
     </aside>

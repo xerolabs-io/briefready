@@ -6,6 +6,7 @@ import {
   DEMO_COOKIE_MAX_AGE_SECONDS,
   DEMO_COOKIE_NAME,
 } from '@/lib/demo-cookie';
+import { sanitizeRelativeRedirectUrl } from '@/lib/billing/redirect';
 import { newId } from '@/lib/ids';
 import {
   checkRateLimit,
@@ -32,6 +33,17 @@ export async function POST(request: Request) {
 
   try {
     enforceSameOrigin(request);
+
+    let requestedRedirect: string | undefined;
+    try {
+      const contentType = request.headers.get('content-type') ?? '';
+      if (contentType.includes('application/json')) {
+        const body = (await request.json()) as { redirectTo?: string };
+        requestedRedirect = body?.redirectTo;
+      }
+    } catch {
+      requestedRedirect = undefined;
+    }
 
     const ip = extractClientIp(request);
     const rl = await checkRateLimit('demo_start', ip, { isIp: true });
@@ -61,7 +73,7 @@ export async function POST(request: Request) {
     const response = NextResponse.json({
       ok: true,
       workspaceId,
-      redirectTo: '/dashboard',
+      redirectTo: sanitizeRelativeRedirectUrl(requestedRedirect, '/dashboard'),
     });
 
     response.cookies.set(DEMO_COOKIE_NAME, cookieValue, {

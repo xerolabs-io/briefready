@@ -30,6 +30,7 @@ import {
 
 export type NavActiveRoute =
   | 'home'
+  | 'plans'
   | 'privacy-policy'
   | 'roadmap'
   | 'dashboard'
@@ -235,7 +236,9 @@ function HeaderMarkup({
       href: '/#pricing',
       label: 'Plans',
       icon: Tag,
-      active: resolvedActiveRoute === 'home' && activeHomeSection === 'pricing',
+      active:
+        resolvedActiveRoute === 'plans' ||
+        (resolvedActiveRoute === 'home' && activeHomeSection === 'pricing'),
     },
     {
       href: '/privacy-policy',
@@ -569,15 +572,20 @@ export function SiteHeaderClient({
           ? 'tasks'
           : pathname === '/'
             ? 'home'
-            : pathname?.startsWith('/privacy-policy')
-              ? 'privacy-policy'
-              : pathname?.startsWith('/roadmap')
-                ? 'roadmap'
-                : undefined);
+            : pathname?.startsWith('/plans')
+              ? 'plans'
+              : pathname?.startsWith('/privacy-policy')
+                ? 'privacy-policy'
+                : pathname?.startsWith('/roadmap')
+                  ? 'roadmap'
+                  : undefined);
 
   const handleWorkspaceNav = (href: string) => {
     if (
-      (href === '/dashboard' || href === '/projects' || href === '/tasks') &&
+      (href === '/dashboard' ||
+        href === '/projects' ||
+        href === '/tasks' ||
+        href === '/plans') &&
       consumeWorkspaceMutated()
     ) {
       window.setTimeout(() => router.refresh(), 0);

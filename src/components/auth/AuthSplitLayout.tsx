@@ -2,7 +2,7 @@
 
 import { ClerkLoaded, ClerkLoading, useAuth } from '@clerk/nextjs';
 import { Loader2 } from 'lucide-react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   useEffect,
   useRef,
@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DemoAccessCard } from '@/components/DemoAccessCard';
+import { sanitizeRelativeRedirectUrl } from '@/lib/billing/redirect';
 
 interface AuthSplitLayoutProps {
   mode: 'sign-in' | 'sign-up';
@@ -20,8 +21,9 @@ interface AuthSplitLayoutProps {
 
 function ClerkAuthSplitInner({
   mode,
+  redirectTo,
   children,
-}: Omit<AuthSplitLayoutProps, 'clerkEnabled'>) {
+}: Omit<AuthSplitLayoutProps, 'clerkEnabled'> & { redirectTo: string }) {
   const pathname = usePathname() ?? '';
   const { isSignedIn } = useAuth();
   const [authStarted, setAuthStarted] = useState(false);
@@ -118,7 +120,9 @@ function ClerkAuthSplitInner({
         </ClerkLoaded>
       </div>
 
-      {!hideDemoCard && <DemoAccessCard mode={mode} disabled={authStarted} />}
+      {!hideDemoCard && (
+        <DemoAccessCard mode={mode} disabled={authStarted} redirectTo={redirectTo} />
+      )}
     </main>
   );
 }
@@ -128,9 +132,17 @@ export function AuthSplitLayout({
   clerkEnabled,
   children,
 }: AuthSplitLayoutProps) {
+  const searchParams = useSearchParams();
+  const redirectTo = sanitizeRelativeRedirectUrl(
+    searchParams?.get('redirect_url'),
+    '/dashboard',
+  );
+
   if (clerkEnabled) {
     return (
-      <ClerkAuthSplitInner mode={mode}>{children}</ClerkAuthSplitInner>
+      <ClerkAuthSplitInner mode={mode} redirectTo={redirectTo}>
+        {children}
+      </ClerkAuthSplitInner>
     );
   }
 
@@ -139,7 +151,7 @@ export function AuthSplitLayout({
       <div className="flex w-full max-w-md flex-col items-center">
         {children}
       </div>
-      <DemoAccessCard mode={mode} />
+      <DemoAccessCard mode={mode} redirectTo={redirectTo} />
     </main>
   );
 }

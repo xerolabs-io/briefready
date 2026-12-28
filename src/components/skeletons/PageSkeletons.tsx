@@ -362,3 +362,44 @@ export function SecurityKeysListSkeleton() {
     </SkeletonTheme>
   );
 }
+
+export function PlansSkeleton() {
+  return (
+    <WorkspaceSkeletonTheme>
+      <div className="mx-auto max-w-[1280px] space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        <section className="rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)]">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div className="space-y-2.5">
+              <Skeleton width={130} height={18} />
+              <Skeleton width={260} height={32} />
+              <Skeleton width={320} height={16} />
+            </div>
+            <Skeleton width={160} height={42} borderRadius={12} />
+          </div>
+        </section>
+
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
+              className="flex flex-col justify-between gap-6 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 sm:p-8"
+            >
+              <div className="space-y-4">
+                <Skeleton width={110} height={24} />
+                <Skeleton width={100} height={40} />
+                <Skeleton width="90%" height={16} />
+                <div className="space-y-2.5 pt-2">
+                  <Skeleton width="85%" height={15} />
+                  <Skeleton width="80%" height={15} />
+                  <Skeleton width="75%" height={15} />
+                  <Skeleton width="82%" height={15} />
+                </div>
+              </div>
+              <Skeleton width="100%" height={44} borderRadius={12} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </WorkspaceSkeletonTheme>
+  );
+}

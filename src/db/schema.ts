@@ -54,6 +54,12 @@ export interface BriefDiff {
   dropped: Array<{ itemId: string; label: string }>;
 }
 
+export const PLAN_TIERS = ['starter', 'pro', 'studio'] as const;
+export type PlanTier = (typeof PLAN_TIERS)[number];
+
+export const BILLING_INTERVALS = ['monthly', 'annual'] as const;
+export type BillingInterval = (typeof BILLING_INTERVALS)[number];
+
 export const workspaces = pgTable(
   'workspaces',
   {
@@ -64,6 +70,13 @@ export const workspaces = pgTable(
     email: text('email'),
     displayName: text('display_name').notNull().default('Freelancer'),
     weeklyCapacityHours: integer('weekly_capacity_hours').notNull().default(40),
+    planTier: text('plan_tier').notNull().default('starter'),
+    billingInterval: text('billing_interval').notNull().default('monthly'),
+    planStatus: text('plan_status').notNull().default('active'),
+    billingEmail: text('billing_email'),
+    planUpdatedAt: timestamp('plan_updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     demoExpiresAt: timestamp('demo_expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -80,6 +93,18 @@ export const workspaces = pgTable(
     check(
       'workspaces_capacity_check',
       sql`${table.weeklyCapacityHours} > 0 and ${table.weeklyCapacityHours} <= 168`,
+    ),
+    check(
+      'workspaces_plan_tier_check',
+      sql`${table.planTier} in ('starter', 'pro', 'studio')`,
+    ),
+    check(
+      'workspaces_billing_interval_check',
+      sql`${table.billingInterval} in ('monthly', 'annual')`,
+    ),
+    check(
+      'workspaces_plan_status_check',
+      sql`${table.planStatus} in ('active')`,
     ),
   ],
 );
@@ -574,6 +599,57 @@ export const signatureNonces = pgTable(
   (table) => [index('signature_nonces_expires_idx').on(table.expiresAt)],
 );
 
+export const billingInvoices = pgTable(
+  'billing_invoices',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    invoiceNumber: text('invoice_number').notNull().unique(),
+    planTier: text('plan_tier').notNull(),
+    billingInterval: text('billing_interval').notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    currency: text('currency').notNull().default('USD'),
+    cardBrand: text('card_brand'),
+    cardLast4: text('card_last4'),
+    billingName: text('billing_name').notNull(),
+    billingEmail: text('billing_email').notNull(),
+    status: text('status').notNull().default('paid'),
+    deliveryMode: text('delivery_mode').notNull().default('in_app_receipt'),
+    integritySig: text('integrity_sig'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('billing_invoices_ws_created_idx').on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+    check(
+      'billing_invoices_plan_tier_check',
+      sql`${table.planTier} in ('starter', 'pro', 'studio')`,
+    ),
+    check(
+      'billing_invoices_interval_check',
+      sql`${table.billingInterval} in ('monthly', 'annual')`,
+    ),
+    check(
+      'billing_invoices_amount_check',
+      sql`${table.amountCents} >= 0`,
+    ),
+    check(
+      'billing_invoices_status_check',
+      sql`${table.status} in ('paid', 'free_switch')`,
+    ),
+    check(
+      'billing_invoices_delivery_check',
+      sql`${table.deliveryMode} in ('in_app_receipt', 'email_sent')`,
+    ),
+  ],
+);
+
 export type Workspace = typeof workspaces.$inferSelect;
 export type Project = typeof projects.$inferSelect;
 export type BriefVersion = typeof briefVersions.$inferSelect;
@@ -589,3 +665,5 @@ export type WorkspaceNote = typeof workspaceNotes.$inferSelect;
 export type RateLimitBucket = typeof rateLimitBuckets.$inferSelect;
 export type WorkspaceSigningKey = typeof workspaceSigningKeys.$inferSelect;
 export type SignatureNonce = typeof signatureNonces.$inferSelect;
+export type BillingInvoice = typeof billingInvoices.$inferSelect;
+export type NewBillingInvoice = typeof billingInvoices.$inferInsert;

@@ -9,6 +9,7 @@ const PROTECTED_API_PREFIXES = [
   '/api/projects',
   '/api/tasks',
   '/api/notes',
+  '/api/billing',
   '/api/security',
   '/api/workers/retry',
 ];

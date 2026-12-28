@@ -20,7 +20,7 @@ export function SiteFooter() {
           Who It Helps
         </Link>
         <Link
-          href="/#pricing"
+          href="/plans"
           className="transition-colors hover:text-[var(--text-main)]"
         >
           Plans

@@ -1,10 +1,10 @@
-import { SignUp } from '@clerk/nextjs';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
 import { AuthSplitLayout } from '@/components/auth/AuthSplitLayout';
+import { ClerkAuthPanel } from '@/components/auth/ClerkAuthPanel';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
 
 export const metadata: Metadata = {
@@ -39,12 +39,7 @@ export default function SignUpPage() {
         >
           <AuthSplitLayout mode="sign-up" clerkEnabled={clerkEnabled}>
             {clerkEnabled ? (
-              <SignUp
-                routing="path"
-                path="/sign-up"
-                signInUrl="/sign-in"
-                fallbackRedirectUrl="/dashboard"
-              />
+              <ClerkAuthPanel mode="sign-up" />
             ) : (
               <section className="bento-card w-full rounded-[28px] p-7">
                 <h1 className="text-xl font-bold tracking-tight">

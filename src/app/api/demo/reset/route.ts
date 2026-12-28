@@ -1,5 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { getDb, isDatabaseConfigured } from '@/db';
+import { billingInvoices, workspaces } from '@/db/schema';
 import {
   requireSecuredWorkspaceRequest,
 } from '@/lib/security/api-guard';
@@ -27,7 +29,24 @@ export async function POST(request: Request) {
   }
 
   try {
-    await seedDemoWorkspaceProjects(guard.ctx.workspace.id, getDb());
+    const db = getDb();
+    const now = new Date();
+    await db
+      .delete(billingInvoices)
+      .where(eq(billingInvoices.workspaceId, guard.ctx.workspace.id));
+    await db
+      .update(workspaces)
+      .set({
+        planTier: 'starter',
+        billingInterval: 'monthly',
+        planStatus: 'active',
+        billingEmail: null,
+        planUpdatedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(workspaces.id, guard.ctx.workspace.id));
+
+    await seedDemoWorkspaceProjects(guard.ctx.workspace.id, db);
 
     return withRateLimitHeaders(
       NextResponse.json({

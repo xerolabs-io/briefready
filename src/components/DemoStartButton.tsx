@@ -8,12 +8,14 @@ interface DemoStartButtonProps {
   label?: string;
   variant?: 'primary' | 'secondary' | 'nav';
   disabled?: boolean;
+  redirectTo?: string;
 }
 
 export function DemoStartButton({
   label = 'Try the demo',
   variant = 'secondary',
   disabled = false,
+  redirectTo,
 }: DemoStartButtonProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +31,8 @@ export function DemoStartButton({
       await clearLocalSigningKey().catch(() => undefined);
       const res = await fetch('/api/demo/start', {
         method: 'POST',
+        headers: redirectTo ? { 'Content-Type': 'application/json' } : undefined,
+        body: redirectTo ? JSON.stringify({ redirectTo }) : undefined,
         signal: controller.signal,
       });
       const data = (await res.json().catch(() => ({}))) as {

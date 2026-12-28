@@ -175,3 +175,58 @@ export function verifyClarificationLink(
     input.integritySig,
   );
 }
+
+export interface BillingInvoiceSealInput {
+  id: string;
+  workspaceId: string;
+  invoiceNumber: string;
+  planTier: string;
+  billingInterval: string;
+  amountCents: number;
+  currency: string;
+  cardBrand: string | null;
+  cardLast4: string | null;
+  billingName: string;
+  billingEmail: string;
+  status: string;
+}
+
+export function signBillingInvoice(input: BillingInvoiceSealInput): string {
+  return computeRecordHmac('billing_invoice_v1', {
+    id: input.id,
+    workspaceId: input.workspaceId,
+    invoiceNumber: input.invoiceNumber,
+    planTier: input.planTier,
+    billingInterval: input.billingInterval,
+    amountCents: input.amountCents,
+    currency: input.currency,
+    cardBrand: input.cardBrand ?? null,
+    cardLast4: input.cardLast4 ?? null,
+    billingName: input.billingName,
+    billingEmail: input.billingEmail,
+    status: input.status,
+  });
+}
+
+export function verifyBillingInvoice(
+  input: BillingInvoiceSealInput & { integritySig: string | null | undefined },
+): IntegrityStatus {
+  return verifyRecordHmac(
+    'billing_invoice_v1',
+    {
+      id: input.id,
+      workspaceId: input.workspaceId,
+      invoiceNumber: input.invoiceNumber,
+      planTier: input.planTier,
+      billingInterval: input.billingInterval,
+      amountCents: input.amountCents,
+      currency: input.currency,
+      cardBrand: input.cardBrand ?? null,
+      cardLast4: input.cardLast4 ?? null,
+      billingName: input.billingName,
+      billingEmail: input.billingEmail,
+      status: input.status,
+    },
+    input.integritySig,
+  );
+}
