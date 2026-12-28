@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AlertTriangle,
   ArrowRight,
   Briefcase,
   Check,
@@ -11,12 +12,18 @@ import {
   MessageSquare,
   Pencil,
   Plus,
+  Users,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
+import { TeamSeatsModal } from '@/components/dashboard/TeamSeatsModal';
+import { buildFollowUpReminderMessage } from '@/lib/clarification/overdue-utils';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import type { SerializedTeamMember } from '@/lib/team/members';
+import type { WorkspaceRole } from '@/lib/team/rbac';
+import type { WorkspaceMembershipOption } from '@/lib/workspace';
 import {
   ActivityFeedList,
   CardPaginationFooter,
@@ -55,6 +62,11 @@ interface DashboardOverviewProps {
   tasks: DashboardTaskItem[];
   clientReplies: DashboardClientReply[];
   renderedAtIso: string;
+  currentRole?: WorkspaceRole;
+  currentMemberId?: string | null;
+  availableWorkspaces?: WorkspaceMembershipOption[];
+  teamMembers?: SerializedTeamMember[];
+  isDemo?: boolean;
 }
 
 const CARD_UPDATES_PAGE_SIZE = 5;
@@ -73,12 +85,21 @@ export function DashboardOverview({
   tasks: initialTasks,
   clientReplies,
   renderedAtIso,
+  currentRole = 'owner',
+  currentMemberId = null,
+  availableWorkspaces = [],
+  teamMembers = [],
+  isDemo = false,
 }: DashboardOverviewProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
+  const [membersList, setMembersList] =
+    useState<SerializedTeamMember[]>(teamMembers);
   const [taskFilter, setTaskFilter] = useState<'all' | 'ready' | 'waiting'>(
     'all',
   );
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const [copiedFollowUpId, setCopiedFollowUpId] = useState<string | null>(null);
   const [batchNotice, setBatchNotice] = useState<string | null>(null);
 
   const [updatesPage, setUpdatesPage] = useState(1);
@@ -224,8 +245,27 @@ export function DashboardOverview({
     Math.round((committedHours / Math.max(1, weeklyCapacity)) * 100),
   );
   const isOverCapacity = committedHours > weeklyCapacity;
-  const lastActivityLabel = activities[0]
-    ? formatRelativeTime(activities[0].createdAtIso, renderedAtIso)
+  const newestActivityIso = useMemo(() => {
+    if (activities.length === 0) return null;
+    return activities.reduce(
+      (latest, cur) =>
+        new Date(cur.createdAtIso).getTime() > new Date(latest).getTime()
+          ? cur.createdAtIso
+          : latest,
+      activities[0].createdAtIso,
+    );
+  }, [activities]);
+
+  const overdueCount = useMemo(
+    () =>
+      activities.filter(
+        (a) => Boolean(a.isUrgent) || a.eventType === 'link_overdue',
+      ).length,
+    [activities],
+  );
+
+  const lastActivityLabel = newestActivityIso
+    ? formatRelativeTime(newestActivityIso, renderedAtIso)
     : 'No recent activity';
 
   async function handleCopyLink(token: string) {
@@ -235,6 +275,21 @@ export function DashboardOverview({
     window.setTimeout(() => {
       setCopiedToken((prev) => (prev === token ? null : prev));
     }, 2000);
+  }
+
+  async function handleCopyFollowUp(event: DashboardActivityItem) {
+    if (!event.linkToken) return;
+    const message = buildFollowUpReminderMessage({
+      clientName: event.clientName || 'there',
+      projectTitle: event.projectTitle || 'your project',
+      token: event.linkToken,
+      origin: window.location.origin,
+    });
+    await navigator.clipboard.writeText(message).catch(() => undefined);
+    setCopiedFollowUpId(event.id);
+    window.setTimeout(() => {
+      setCopiedFollowUpId((prev) => (prev === event.id ? null : prev));
+    }, 2200);
   }
 
   async function handleSaveCapacity() {
@@ -282,13 +337,28 @@ export function DashboardOverview({
       <section className="flex flex-col gap-6 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-8">
         <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
           <div className="flex flex-col gap-2.5">
-            <span className="home-font-mono inline-flex w-fit items-center gap-2 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-success-bg)] px-3 py-1 text-[12px] font-medium text-[var(--t-on-success-bg)] tabular-nums">
-              <span
-                className="h-2 w-2 shrink-0 rounded-full bg-[var(--t-success)]"
-                aria-hidden="true"
-              />
-              <span>Last activity {lastActivityLabel}</span>
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="home-font-mono inline-flex w-fit items-center gap-2 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-success-bg)] px-3 py-1 text-[12px] font-medium text-[var(--t-on-success-bg)] tabular-nums">
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full bg-[var(--t-success)]"
+                  aria-hidden="true"
+                />
+                <span>Last activity {lastActivityLabel}</span>
+              </span>
+
+              {availableWorkspaces.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setTeamModalOpen(true)}
+                  className="home-font-mono inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[12px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-accent)] hover:text-[var(--t-text-strong)]"
+                >
+                  <Users className="h-3.5 w-3.5 text-[var(--t-accent)]" aria-hidden="true" />
+                  <span>
+                    {availableWorkspaces.length} workspaces · {currentRole}
+                  </span>
+                </button>
+              )}
+            </div>
 
             <h1 className="home-font-display text-[28px] leading-[1.15] font-semibold tracking-[-0.025em] text-[var(--t-text-strong)] md:text-[36px]">
               {workspaceName}
@@ -301,6 +371,21 @@ export function DashboardOverview({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setTeamModalOpen(true)}
+              className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-2 text-[14px] font-medium text-[var(--t-text-strong)] transition-colors duration-150 hover:border-[var(--t-control-border)]"
+            >
+              <Users
+                className="h-4 w-4 text-[var(--t-text-muted)]"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span className="tabular-nums">
+                Team ({membersList.length || 1})
+              </span>
+            </button>
+
             <Link
               href="/projects"
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-4 py-2 text-[14px] font-medium text-[var(--t-text-strong)] transition-colors duration-150 hover:border-[var(--t-control-border)]"
@@ -506,12 +591,24 @@ export function DashboardOverview({
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-col gap-1">
-              <h2
-                id="latest-updates-heading"
-                className="home-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
-              >
-                Latest Updates
-              </h2>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2
+                  id="latest-updates-heading"
+                  className="home-font-display text-[22px] font-semibold tracking-[-0.02em] text-[var(--t-text-strong)]"
+                >
+                  Latest Updates
+                </h2>
+                {overdueCount > 0 && (
+                  <span className="home-font-mono inline-flex items-center gap-1.5 rounded-full bg-[var(--t-error)] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    <AlertTriangle
+                      className="h-3 w-3"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    <span>{overdueCount} Overdue 48h+</span>
+                  </span>
+                )}
+              </div>
               <p className="text-[13.5px] text-[var(--t-text-secondary)]">
                 Recent replies, missing details flagged, and finished tasks.
               </p>
@@ -551,6 +648,8 @@ export function DashboardOverview({
               <ActivityFeedList
                 items={paginatedUpdates.pageItems}
                 renderedAtIso={renderedAtIso}
+                copiedFollowUpId={copiedFollowUpId}
+                onCopyFollowUp={handleCopyFollowUp}
               />
               <CardPaginationFooter
                 currentPage={paginatedUpdates.currentPage}
@@ -952,6 +1051,8 @@ export function DashboardOverview({
         <ActivityFeedList
           items={paginatedUpdatesDialog.pageItems}
           renderedAtIso={renderedAtIso}
+          copiedFollowUpId={copiedFollowUpId}
+          onCopyFollowUp={handleCopyFollowUp}
           onNavigate={() => setUpdatesDialogOpen(false)}
         />
       </DashboardListDialog>
@@ -1043,6 +1144,20 @@ export function DashboardOverview({
           open
           onClose={() => setModalOpen(false)}
           onBatchComplete={(msg) => setBatchNotice(msg)}
+        />
+      )}
+
+      {teamModalOpen && (
+        <TeamSeatsModal
+          open
+          workspaceName={workspaceName}
+          currentRole={currentRole}
+          currentMemberId={currentMemberId}
+          availableWorkspaces={availableWorkspaces}
+          initialMembers={membersList}
+          isDemo={isDemo}
+          onClose={() => setTeamModalOpen(false)}
+          onMembersChange={setMembersList}
         />
       )}
     </div>

@@ -31,6 +31,7 @@ import {
   decryptProjectMessageRow,
   decryptProjectRow,
 } from '@/lib/security/project-crypto';
+import { loadActiveTeamMembers } from '@/lib/team/members';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -77,6 +78,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
   let rawDocuments;
   let allWorkspaceProjects;
   let rawQuestions;
+  let teamMembers;
   try {
     [
       rawProjectRows,
@@ -88,6 +90,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
       rawDocuments,
       allWorkspaceProjects,
       rawQuestions,
+      teamMembers,
     ] = await Promise.all([
       db
         .select()
@@ -141,6 +144,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
         .from(clarificationQuestions)
         .where(inArray(clarificationQuestions.linkId, projectLinkIdSubquery))
         .orderBy(asc(clarificationQuestions.priorityOrder)),
+      loadActiveTeamMembers(ctx.workspace.id, { preferReadHttp: true }),
     ]);
   } catch (error) {
     console.error('Project detail database query failed:', error);
@@ -234,6 +238,7 @@ async function ProjectDetailContent({ id }: { id: string }) {
           estimatedHoursMax: project.estimatedHoursMax,
           isCommitted: project.isCommitted,
           currentVersion: project.currentVersion,
+          leadMemberId: project.leadMemberId ?? null,
         }}
         initialItems={items.map((i) => ({
           id: i.id,
@@ -295,12 +300,18 @@ async function ProjectDetailContent({ id }: { id: string }) {
             subtitle: annotated.subtitle,
             sectionsJson: annotated.sectionsJson,
             disclaimer: annotated.disclaimer,
+            signatureDataUrl: annotated.signatureDataUrl ?? null,
+            signedByName: annotated.signedByName ?? null,
+            signedByRole: annotated.signedByRole ?? null,
+            signedAt: annotated.signedAt ? annotated.signedAt.toISOString() : null,
             integrityStatus: annotated.integrityStatus,
             createdAt: d.createdAt.toISOString(),
           };
         })}
         weeklyCapacityHours={ctx.workspace.weeklyCapacityHours}
         committedHoursElsewhere={committedHoursElsewhere}
+        teamMembers={teamMembers}
+        currentRole={ctx.role}
       />
     </>
   );

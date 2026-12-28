@@ -1,4 +1,4 @@
-import { ClerkProvider } from '@clerk/nextjs';
+import { ClerkThemeProvider } from '@/components/auth/ClerkThemeProvider';
 import type { Metadata, Viewport } from 'next';
 import {
   Geist,
@@ -102,8 +102,20 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       suppressHydrationWarning
       className={`${plusJakarta.variable} ${jetbrainsMono.variable} ${spaceGrotesk.variable} ${geist.variable} ${spaceMono.variable} h-full scroll-smooth antialiased`}
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(localStorage.getItem('briefready-theme')==='dark'){document.documentElement.classList.add('dark');}}catch(e){}",
+          }}
+        />
+      </head>
       <body className="min-h-screen font-sans antialiased">
-        {clerkEnabled ? <ClerkProvider>{children}</ClerkProvider> : children}
+        {clerkEnabled ? (
+          <ClerkThemeProvider>{children}</ClerkThemeProvider>
+        ) : (
+          children
+        )}
       </body>
     </html>
   );

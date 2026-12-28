@@ -2,7 +2,7 @@ import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { WorkspaceTaskRow } from '@/components/tasks/types';
 import { getDb } from '@/db';
-import { projects, tasks } from '@/db/schema';
+import { projects, tasks, workspaceMembers } from '@/db/schema';
 import { newId } from '@/lib/ids';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
 import { decryptProjectFields } from '@/lib/security/project-crypto';
@@ -27,6 +27,7 @@ const createTaskSchema = z.object({
     .default('normal'),
   estimatedHours: z.coerce.number().int().min(0).max(200).optional().default(2),
   dueDateIso: z.string().datetime({ offset: true }).nullable().optional(),
+  assigneeMemberId: z.string().uuid().nullable().optional(),
   notes: z.string().max(12000).nullable().optional(),
   checklist: z.array(checklistItemSchema).max(40).optional().default([]),
 });
@@ -85,6 +86,7 @@ export async function GET(request: Request) {
     priority: t.priority as WorkspaceTaskRow['priority'],
     estimatedHours: t.estimatedHours,
     dueDateIso: t.dueDate ? t.dueDate.toISOString() : null,
+    assigneeMemberId: t.assigneeMemberId ?? null,
     notes: t.notes ?? '',
     checklist: Array.isArray(t.checklistJson) ? t.checklistJson : [],
     position: t.position,
@@ -142,6 +144,26 @@ export async function POST(request: Request) {
       }).title ?? proj.title;
   }
 
+  if (parsed.data.assigneeMemberId) {
+    const [seat] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.id, parsed.data.assigneeMemberId),
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (!seat) {
+      return Response.json(
+        { error: 'Selected assignee is not an active workspace member.' },
+        { status: 400 },
+      );
+    }
+  }
+
   const existingTasks = await db
     .select({ position: tasks.position })
     .from(tasks)
@@ -163,6 +185,7 @@ export async function POST(request: Request) {
       priority: parsed.data.priority,
       estimatedHours: parsed.data.estimatedHours,
       dueDate: parsed.data.dueDateIso ? new Date(parsed.data.dueDateIso) : null,
+      assigneeMemberId: parsed.data.assigneeMemberId ?? null,
       notes: parsed.data.notes ?? null,
       checklistJson: parsed.data.checklist,
       position: nextPosition,
@@ -181,6 +204,7 @@ export async function POST(request: Request) {
     priority: created.priority as WorkspaceTaskRow['priority'],
     estimatedHours: created.estimatedHours,
     dueDateIso: created.dueDate ? created.dueDate.toISOString() : null,
+    assigneeMemberId: created.assigneeMemberId ?? null,
     notes: created.notes ?? '',
     checklist: Array.isArray(created.checklistJson) ? created.checklistJson : [],
     position: created.position,

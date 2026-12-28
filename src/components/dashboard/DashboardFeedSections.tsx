@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   Check,
@@ -80,18 +81,112 @@ export function CardPaginationFooter({
 interface ActivityFeedListProps {
   items: readonly DashboardActivityItem[];
   renderedAtIso: string;
+  copiedFollowUpId?: string | null;
+  onCopyFollowUp?: (event: DashboardActivityItem) => void;
   onNavigate?: () => void;
 }
 
 export function ActivityFeedList({
   items,
   renderedAtIso,
+  copiedFollowUpId,
+  onCopyFollowUp,
   onNavigate,
 }: ActivityFeedListProps) {
   return (
     <ul className="divide-y divide-[var(--t-hairline)]">
       {items.map((event) => {
+        const isUrgent =
+          Boolean(event.isUrgent) || event.eventType === 'link_overdue';
         const badge = getEventBadge(event.eventType);
+        const badgeLabel =
+          isUrgent && event.overdueHours
+            ? `Overdue · ${event.overdueHours}h+`
+            : badge.label;
+        const isCopied = copiedFollowUpId === event.id;
+
+        if (isUrgent) {
+          return (
+            <li key={event.id} className="py-3 first:pt-0 last:pb-0">
+              <div className="flex flex-col gap-2 rounded-xl border border-[var(--t-error)]/45 bg-[var(--t-error-bg)] p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--t-error)] text-white">
+                      <AlertTriangle
+                        className="h-3 w-3"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="text-[15px] font-semibold leading-[1.4] text-[var(--t-on-error-bg)]">
+                      {event.title}
+                    </span>
+                  </div>
+                  <span
+                    className={`home-font-mono shrink-0 rounded-md px-2.5 py-0.5 text-[11.5px] font-semibold ${badge.classes}`}
+                  >
+                    {badgeLabel}
+                  </span>
+                </div>
+
+                {event.detail && (
+                  <p className="pl-7.5 text-[13.5px] leading-[1.5] text-[var(--t-on-error-bg)]/90">
+                    {event.detail}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pl-7.5 pt-1">
+                  <span className="home-font-mono text-[12px] font-medium text-[var(--t-on-error-bg)]/80 tabular-nums">
+                    Sent {formatRelativeTime(event.createdAtIso, renderedAtIso)}
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {event.linkToken && onCopyFollowUp && (
+                      <button
+                        type="button"
+                        onClick={() => onCopyFollowUp(event)}
+                        className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--t-error)]/35 bg-[var(--t-surface-card)] px-2.5 py-1 text-[12px] font-semibold text-[var(--t-on-error-bg)] transition-colors hover:border-[var(--t-error)]"
+                      >
+                        {isCopied ? (
+                          <Check
+                            className="h-3.5 w-3.5 text-[var(--t-success)]"
+                            strokeWidth={2}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Copy
+                            className="h-3.5 w-3.5"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>
+                          {isCopied ? 'Copied Follow-Up' : 'Copy Follow-Up'}
+                        </span>
+                      </button>
+                    )}
+
+                    {event.projectId && (
+                      <Link
+                        href={`/projects/${event.projectId}`}
+                        onClick={onNavigate}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--t-error)] px-2.5 py-1 text-[12px] font-semibold text-white transition-opacity hover:opacity-90"
+                      >
+                        <span>Review &amp; Nudge</span>
+                        <ArrowUpRight
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </li>
+          );
+        }
+
         return (
           <li
             key={event.id}
@@ -104,7 +199,7 @@ export function ActivityFeedList({
               <span
                 className={`home-font-mono shrink-0 rounded-md px-2.5 py-0.5 text-[11.5px] font-medium ${badge.classes}`}
               >
-                {badge.label}
+                {badgeLabel}
               </span>
             </div>
 

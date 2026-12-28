@@ -18,6 +18,7 @@ export interface WorkspaceTaskRow {
   priority: TaskPriority;
   estimatedHours: number;
   dueDateIso: string | null;
+  assigneeMemberId: string | null;
   notes: string;
   checklist: TaskChecklistItem[];
   position: number;

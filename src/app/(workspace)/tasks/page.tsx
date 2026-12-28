@@ -19,6 +19,7 @@ import {
   workspaceNotes,
 } from '@/db/schema';
 import { decryptProjectRow } from '@/lib/security/project-crypto';
+import { loadActiveTeamMembers } from '@/lib/team/members';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -45,32 +46,35 @@ async function TasksContent() {
   let workspaceTasks;
   let notesRows;
   let activeLinks;
+  let teamMembers;
   try {
-    [rawProjects, workspaceTasks, notesRows, activeLinks] = await Promise.all([
-      db
-        .select()
-        .from(projects)
-        .where(eq(projects.workspaceId, ctx.workspace.id))
-        .orderBy(desc(projects.updatedAt)),
-      db
-        .select()
-        .from(tasks)
-        .where(eq(tasks.workspaceId, ctx.workspace.id))
-        .orderBy(asc(tasks.position), asc(tasks.createdAt)),
-      db
-        .select()
-        .from(workspaceNotes)
-        .where(eq(workspaceNotes.workspaceId, ctx.workspace.id))
-        .orderBy(desc(workspaceNotes.isPinned), desc(workspaceNotes.updatedAt)),
-      db
-        .select({
-          projectId: clarificationLinks.projectId,
-          token: clarificationLinks.token,
-          status: clarificationLinks.status,
-        })
-        .from(clarificationLinks)
-        .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery)),
-    ]);
+    [rawProjects, workspaceTasks, notesRows, activeLinks, teamMembers] =
+      await Promise.all([
+        db
+          .select()
+          .from(projects)
+          .where(eq(projects.workspaceId, ctx.workspace.id))
+          .orderBy(desc(projects.updatedAt)),
+        db
+          .select()
+          .from(tasks)
+          .where(eq(tasks.workspaceId, ctx.workspace.id))
+          .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+        db
+          .select()
+          .from(workspaceNotes)
+          .where(eq(workspaceNotes.workspaceId, ctx.workspace.id))
+          .orderBy(desc(workspaceNotes.isPinned), desc(workspaceNotes.updatedAt)),
+        db
+          .select({
+            projectId: clarificationLinks.projectId,
+            token: clarificationLinks.token,
+            status: clarificationLinks.status,
+          })
+          .from(clarificationLinks)
+          .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery)),
+        loadActiveTeamMembers(ctx.workspace.id, { preferReadHttp: true }),
+      ]);
   } catch (error) {
     console.error('Tasks workspace database query failed:', error);
     throw toSerializableDatabaseError(error);
@@ -113,6 +117,7 @@ async function TasksContent() {
     notes: t.notes ?? '',
     checklist: Array.isArray(t.checklistJson) ? t.checklistJson : [],
     position: t.position,
+    assigneeMemberId: t.assigneeMemberId ?? null,
     createdAtIso: t.createdAt.toISOString(),
     updatedAtIso: t.updatedAt.toISOString(),
   }));
@@ -161,6 +166,7 @@ async function TasksContent() {
         initialTasks={serializedTasks}
         initialNotes={serializedNotes}
         projects={projectOptions}
+        teamMembers={teamMembers}
         weeklyCapacityHours={ctx.workspace.weeklyCapacityHours}
         committedHours={committedHours}
         renderedAtIso={new Date().toISOString()}

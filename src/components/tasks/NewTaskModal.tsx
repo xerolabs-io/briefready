@@ -8,15 +8,18 @@ import type {
   TaskProjectOption,
   TaskStatus,
 } from '@/components/tasks/types';
+import type { SerializedTeamMember } from '@/lib/team/members';
 
 interface NewTaskModalProps {
   open: boolean;
   defaultStatus?: TaskStatus;
   projects: TaskProjectOption[];
+  teamMembers?: SerializedTeamMember[];
   onClose: () => void;
   onCreate: (input: {
     title: string;
     projectId: string | null;
+    assigneeMemberId?: string | null;
     status: TaskStatus;
     priority: TaskPriority;
     estimatedHours: number;
@@ -29,11 +32,13 @@ export function NewTaskModal({
   open,
   defaultStatus = 'ready_to_start',
   projects,
+  teamMembers = [],
   onClose,
   onCreate,
 }: NewTaskModalProps) {
   const [title, setTitle] = useState('');
   const [projectId, setProjectId] = useState('');
+  const [assigneeMemberId, setAssigneeMemberId] = useState('');
   const [status, setStatus] = useState<TaskStatus>(defaultStatus);
   const [priority, setPriority] = useState<TaskPriority>('normal');
   const [hours, setHours] = useState('2');
@@ -73,6 +78,7 @@ export function NewTaskModal({
       const ok = await onCreate({
         title: title.trim(),
         projectId: projectId || null,
+        assigneeMemberId: assigneeMemberId || null,
         status,
         priority,
         estimatedHours: Math.min(200, Math.max(0, Math.round(Number(hours) || 0))),
@@ -211,6 +217,30 @@ export function NewTaskModal({
                 <option value="low">Low</option>
               </select>
             </div>
+
+            {teamMembers.length > 0 && (
+              <div>
+                <label
+                  htmlFor="task-assignee-select"
+                  className="block text-[13px] font-medium text-muted"
+                >
+                  Assignee
+                </label>
+                <select
+                  id="task-assignee-select"
+                  value={assigneeMemberId}
+                  onChange={(e) => setAssigneeMemberId(e.target.value)}
+                  className="bg-subtle mt-1.5 w-full rounded-2xl border border-[var(--border-subtle)] px-3.5 py-2.5 text-[13.5px]"
+                >
+                  <option value="">Unassigned</option>
+                  {teamMembers.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.displayName} ({member.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>

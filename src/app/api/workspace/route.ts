@@ -4,6 +4,7 @@ import { getDb } from '@/db';
 import { projects, tasks, workspaces } from '@/db/schema';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
+import { canManageWorkspaceSettings } from '@/lib/team/rbac';
 
 const updateWorkspaceSchema = z.object({
   weeklyCapacityHours: z.number().int().min(1).max(168).optional(),
@@ -37,6 +38,8 @@ export async function GET(request: Request) {
   return withRateLimitHeaders(
     Response.json({
       mode: ctx.mode,
+      role: ctx.role,
+      availableWorkspaces: ctx.availableWorkspaces,
       workspace: {
         id: ctx.workspace.id,
         displayName: ctx.workspace.displayName,
@@ -66,6 +69,16 @@ export async function PATCH(request: Request) {
   });
   if (!guard.ok) return guard.response;
   const { ctx, parsed: rawBody, rateLimit } = guard;
+
+  if (!canManageWorkspaceSettings(ctx.role)) {
+    return withRateLimitHeaders(
+      Response.json(
+        { error: 'Only workspace owners or admins can update settings.' },
+        { status: 403 },
+      ),
+      rateLimit,
+    );
+  }
 
   const parsed = updateWorkspaceSchema.safeParse(rawBody);
   if (!parsed.success) {

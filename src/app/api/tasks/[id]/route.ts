@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import type { WorkspaceTaskRow } from '@/components/tasks/types';
 import { getDb } from '@/db';
-import { activityEvents, projects, tasks } from '@/db/schema';
+import { activityEvents, projects, tasks, workspaceMembers } from '@/db/schema';
 import { newId } from '@/lib/ids';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
 import { decryptProjectFields } from '@/lib/security/project-crypto';
@@ -26,6 +26,7 @@ const patchTaskSchema = z.object({
   estimatedHours: z.coerce.number().int().min(0).max(200).optional(),
   dueDateIso: z.string().datetime({ offset: true }).nullable().optional(),
   projectId: z.string().uuid().nullable().optional(),
+  assigneeMemberId: z.string().uuid().nullable().optional(),
   notes: z.string().max(12000).nullable().optional(),
   checklist: z.array(checklistItemSchema).max(40).optional(),
 });
@@ -74,6 +75,26 @@ export async function PATCH(
     }
   }
 
+  if (parsed.data.assigneeMemberId) {
+    const [seat] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.id, parsed.data.assigneeMemberId),
+          eq(workspaceMembers.workspaceId, workspaceCtx.workspace.id),
+          eq(workspaceMembers.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (!seat) {
+      return Response.json(
+        { error: 'Selected assignee is not an active workspace member.' },
+        { status: 400 },
+      );
+    }
+  }
+
   const updated = await db.transaction(async (tx) => {
     const [existing] = await tx
       .select()
@@ -104,6 +125,9 @@ export async function PATCH(
     }
     if (parsed.data.projectId !== undefined) {
       updates.projectId = parsed.data.projectId;
+    }
+    if (parsed.data.assigneeMemberId !== undefined) {
+      updates.assigneeMemberId = parsed.data.assigneeMemberId;
     }
     if (parsed.data.notes !== undefined) {
       updates.notes = parsed.data.notes;
@@ -160,6 +184,7 @@ export async function PATCH(
       priority: row.priority as WorkspaceTaskRow['priority'],
       estimatedHours: row.estimatedHours,
       dueDateIso: row.dueDate ? row.dueDate.toISOString() : null,
+      assigneeMemberId: row.assigneeMemberId ?? null,
       notes: row.notes ?? '',
       checklist: Array.isArray(row.checklistJson) ? row.checklistJson : [],
       position: row.position,

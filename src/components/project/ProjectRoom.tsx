@@ -10,11 +10,17 @@ import {
   MessageSquareText,
   Sparkles,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
+import {
+  DocumentEditorModal,
+  type DocumentModalMode,
+  type SaveDocumentPayload,
+} from '@/components/project/DocumentEditorModal';
 import {
   PasteClientReplyModal,
   type PastedReplyChannel,
@@ -33,6 +39,8 @@ import type {
 } from '@/components/project/types';
 import { markWorkspaceMutated } from '@/lib/client-cache';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import type { SerializedTeamMember } from '@/lib/team/members';
+import { canDeleteProjects, type WorkspaceRole } from '@/lib/team/rbac';
 
 type ProjectTabId = 'chat' | 'brief' | 'questions';
 
@@ -46,6 +54,8 @@ interface ProjectRoomProps {
   initialDocuments: RoomDocument[];
   weeklyCapacityHours: number;
   committedHoursElsewhere: number;
+  teamMembers?: SerializedTeamMember[];
+  currentRole?: WorkspaceRole;
 }
 
 function getHeaderStatusPill(project: RoomProject, links: RoomLink[]) {
@@ -88,6 +98,8 @@ export function ProjectRoom({
   initialDocuments,
   weeklyCapacityHours,
   committedHoursElsewhere,
+  teamMembers = [],
+  currentRole = 'owner',
 }: ProjectRoomProps) {
   const router = useRouter();
 
@@ -108,6 +120,10 @@ export function ProjectRoom({
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [pasteReplyOpen, setPasteReplyOpen] = useState(false);
   const [pasteTargetLink, setPasteTargetLink] = useState<RoomLink | null>(null);
+  const [docEditorState, setDocEditorState] = useState<{
+    doc: RoomDocument;
+    mode: DocumentModalMode;
+  } | null>(null);
 
   const activeLink = links.find((l) => l.status === 'active') ?? null;
   const statusPill = getHeaderStatusPill(project, links);
@@ -348,6 +364,70 @@ export function ProjectRoom({
     }
   }
 
+  async function handleSaveDocument(
+    payload: SaveDocumentPayload,
+  ): Promise<{ ok: boolean; error?: string; updatedDoc?: RoomDocument }> {
+    setBusyAction(`doc-${payload.docId}`);
+    setFeedback(null);
+    try {
+      const res = await signedFetch(
+        `/api/projects/${project.id}?action=document_edit`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        project?: RoomProject;
+        items?: RoomItem[];
+        links?: RoomLink[];
+        versions?: RoomVersion[];
+        tasks?: RoomTask[];
+        messages?: RoomMessage[];
+        documents?: RoomDocument[];
+      };
+
+      if (!res.ok || !data.project) {
+        return {
+          ok: false,
+          error: data.error || 'Could not save document changes.',
+        };
+      }
+
+      applyServerDetail({
+        project: data.project,
+        items: data.items ?? [],
+        links: data.links ?? [],
+        versions: data.versions ?? [],
+        tasks: data.tasks ?? [],
+        messages: data.messages,
+        documents: data.documents,
+      });
+
+      const updatedDoc = data.documents?.find((d) => d.id === payload.docId);
+      if (updatedDoc) {
+        setDocEditorState((prev) =>
+          prev ? { doc: updatedDoc, mode: 'preview' } : prev,
+        );
+      }
+
+      markWorkspaceMutated();
+      router.refresh();
+      setFeedback(
+        payload.signatureAction === 'sign'
+          ? 'Document e-signed & sealed for PDF export.'
+          : 'Document updated & sealed.',
+      );
+      return { ok: true, updatedDoc };
+    } catch {
+      return { ok: false, error: 'Network error while saving document.' };
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   return (
     <div className="home-enter space-y-5">
       {/* Top Project Header Card */}
@@ -384,6 +464,39 @@ export function ProjectRoom({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            {teamMembers.length > 0 && (
+              <label className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--t-text-secondary)]">
+                <UserCheck
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--t-accent)]"
+                  aria-hidden="true"
+                />
+                <span className="sr-only">Project Lead</span>
+                <select
+                  value={project.leadMemberId ?? ''}
+                  disabled={busyAction === 'lead'}
+                  aria-label="Project Lead"
+                  onChange={(e) => {
+                    const nextLeadId = e.target.value || null;
+                    void patchProject(
+                      { leadMemberId: nextLeadId },
+                      'lead',
+                      nextLeadId
+                        ? 'Updated project lead.'
+                        : 'Cleared project lead assignment.',
+                    );
+                  }}
+                  className="cursor-pointer bg-transparent text-[13px] font-medium text-[var(--t-text-strong)] focus:outline-none"
+                >
+                  <option value="">Lead: Unassigned</option>
+                  {teamMembers.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      Lead: {member.displayName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
             {activeLink && (
               <button
                 type="button"
@@ -441,14 +554,16 @@ export function ProjectRoom({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setDeleteModalOpen(true)}
-              aria-label="Delete project"
-              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-muted)] transition-colors hover:border-[var(--t-error)]/40 hover:bg-[var(--t-error-bg)] hover:text-[var(--t-error)]"
-            >
-              <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-            </button>
+            {canDeleteProjects(currentRole) && (
+              <button
+                type="button"
+                onClick={() => setDeleteModalOpen(true)}
+                aria-label="Delete project"
+                className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] text-[var(--t-text-muted)] transition-colors hover:border-[var(--t-error)]/40 hover:bg-[var(--t-error-bg)] hover:text-[var(--t-error)]"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -577,6 +692,9 @@ export function ProjectRoom({
           onCopyClientMessage={handleCopyClientMessage}
           copiedLinkId={copiedLinkId}
           onOpenQuestionsTab={() => setActiveTab('questions')}
+          onOpenDocumentEditor={(doc, mode = 'preview') =>
+            setDocEditorState({ doc, mode })
+          }
         />
       )}
 
@@ -614,6 +732,9 @@ export function ProjectRoom({
             setPasteTargetLink(null);
             setPasteReplyOpen(true);
           }}
+          onOpenDocumentEditor={(doc, mode = 'preview') =>
+            setDocEditorState({ doc, mode })
+          }
         />
       )}
 
@@ -659,6 +780,15 @@ export function ProjectRoom({
           setPasteTargetLink(null);
         }}
         onSubmit={handlePasteClientReplySubmit}
+      />
+
+      <DocumentEditorModal
+        doc={docEditorState?.doc ?? null}
+        projectTitle={project.title}
+        clientName={project.clientName}
+        initialMode={docEditorState?.mode ?? 'preview'}
+        onClose={() => setDocEditorState(null)}
+        onSaveDocument={handleSaveDocument}
       />
     </div>
   );

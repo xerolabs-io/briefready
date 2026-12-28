@@ -15,6 +15,7 @@ import {
   Loader2,
   Lock,
   MessageSquarePlus,
+  PenTool,
   Quote,
   ShieldAlert,
   Sparkles,
@@ -52,6 +53,10 @@ interface ProjectBriefTabProps {
   onToggleTask: (task: RoomTask) => Promise<void>;
   onAskAiDoubt: (questionPrompt: string) => void;
   onOpenPasteReply: () => void;
+  onOpenDocumentEditor: (
+    doc: RoomDocument,
+    mode?: 'preview' | 'edit' | 'sign',
+  ) => void;
 }
 
 interface MessageSegment {
@@ -164,6 +169,7 @@ export function ProjectBriefTab({
   onToggleTask,
   onAskAiDoubt,
   onOpenPasteReply,
+  onOpenDocumentEditor,
 }: ProjectBriefTabProps) {
   const [activeItemId, setActiveItemId] = useState<string | null>(null);
   const [itemFilter, setItemFilter] = useState<'all' | 'open' | 'confirmed'>(
@@ -1056,7 +1062,7 @@ export function ProjectBriefTab({
                           )}
                           {doc.integrityStatus === 'verified' && (
                             <span className="home-font-mono rounded-md bg-[var(--t-success-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-success-bg)]">
-                              Ready to export
+                              {doc.signedAt ? 'E-Signed' : 'Ready to export'}
                             </span>
                           )}
                           {isUnsealed && (
@@ -1074,32 +1080,56 @@ export function ProjectBriefTab({
                           {doc.subtitle ? ` · ${doc.subtitle}` : ''}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={isExportBlocked}
-                        onClick={() => {
-                          if (isExportBlocked) return;
-                          downloadProjectDocumentPdf({
-                            docType: doc.docType,
-                            title: doc.title,
-                            subtitle: doc.subtitle,
-                            projectTitle: project.title,
-                            clientName: project.clientName,
-                            sections: doc.sectionsJson,
-                            disclaimer: doc.disclaimer,
-                          });
-                        }}
-                        className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--t-primary)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        <Download
-                          className="h-3.5 w-3.5"
-                          strokeWidth={1.5}
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {isExportBlocked ? 'Export Blocked' : 'Download PDF'}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenDocumentEditor(doc, 'edit')}
+                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-control-border)] bg-[var(--t-surface-low)] px-3 py-1.5 text-[12px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
+                        >
+                          <PenTool
+                            className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                          <span>{doc.signedAt ? 'Edit' : 'Edit & Sign'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isExportBlocked}
+                          onClick={() => {
+                            if (isExportBlocked) return;
+                            downloadProjectDocumentPdf({
+                              docType: doc.docType,
+                              title: doc.title,
+                              subtitle: doc.subtitle,
+                              projectTitle: project.title,
+                              clientName: project.clientName,
+                              sections: doc.sectionsJson,
+                              disclaimer: doc.disclaimer,
+                              signature:
+                                doc.signatureDataUrl && doc.signedByName
+                                  ? {
+                                      dataUrl: doc.signatureDataUrl,
+                                      signedByName: doc.signedByName,
+                                      signedByRole: doc.signedByRole,
+                                      signedAtIso: doc.signedAt,
+                                    }
+                                  : null,
+                            });
+                          }}
+                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--t-primary)] px-3.5 py-1.5 text-[12px] font-medium text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <Download
+                            className="h-3.5 w-3.5"
+                            strokeWidth={1.5}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {isExportBlocked ? 'Export Blocked' : 'Download PDF'}
+                          </span>
+                        </button>
+                      </div>
                     </li>
                   );
                 })}

@@ -58,6 +58,10 @@ export interface RoomDocument {
   subtitle: string | null;
   sectionsJson: DocumentSection[];
   disclaimer: string | null;
+  signatureDataUrl?: string | null;
+  signedByName?: string | null;
+  signedByRole?: string | null;
+  signedAt?: string | null;
   integrityStatus?: 'verified' | 'tampered' | 'unsealed';
   createdAt: string;
 }
@@ -117,5 +121,6 @@ export interface RoomProject {
   estimatedHoursMin: number | null;
   estimatedHoursMax: number | null;
   isCommitted: boolean;
+  leadMemberId?: string | null;
   currentVersion: number;
 }

@@ -1,5 +1,6 @@
 import type { BriefDiff, BriefSnapshot, DocumentSection } from '@/db/schema';
 import {
+  computeSignatureDigest,
   type IntegrityStatus,
   verifyBriefVersion,
   verifyProjectDocument,
@@ -24,6 +25,10 @@ export interface AnnotatableDocument {
   subtitle: string | null;
   sectionsJson: DocumentSection[];
   disclaimer: string | null;
+  signatureDataUrl?: string | null;
+  signedByName?: string | null;
+  signedByRole?: string | null;
+  signedAt?: Date | string | null;
   integritySig: string | null;
 }
 
@@ -46,6 +51,12 @@ export function annotateVersionIntegrity<T extends AnnotatableVersion>(
 export function annotateDocumentIntegrity<T extends AnnotatableDocument>(
   row: T,
 ): T & { integrityStatus: IntegrityStatus } {
+  const signedAtIso = row.signedAt
+    ? row.signedAt instanceof Date
+      ? row.signedAt.toISOString()
+      : new Date(row.signedAt).toISOString()
+    : null;
+
   return {
     ...row,
     integrityStatus: verifyProjectDocument({
@@ -56,6 +67,12 @@ export function annotateDocumentIntegrity<T extends AnnotatableDocument>(
       subtitle: row.subtitle,
       sectionsJson: row.sectionsJson,
       disclaimer: row.disclaimer,
+      signedByName: row.signedByName ?? null,
+      signedByRole: row.signedByRole ?? null,
+      signedAtIso,
+      signatureHash: signedAtIso
+        ? computeSignatureDigest(row.signatureDataUrl)
+        : null,
       integritySig: row.integritySig,
     }),
   };

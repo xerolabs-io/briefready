@@ -89,6 +89,9 @@ export interface ProjectDocumentEncryptedSubset {
   subtitle?: string | null;
   sectionsJson?: unknown;
   disclaimer?: string | null;
+  signatureDataUrl?: string | null;
+  signedByName?: string | null;
+  signedByRole?: string | null;
 }
 
 let cachedMaster: { raw: string; key: Buffer } | null = null;
@@ -409,7 +412,14 @@ const LINK_STR_COLS = ['introMessage', 'clientNote'] as const;
 const QUESTION_STR_COLS = ['questionText', 'whyItMatters', 'answerText'] as const;
 const MSG_STR_COLS = ['content'] as const;
 const MSG_JSON_COLS = ['metadataJson'] as const;
-const DOC_STR_COLS = ['title', 'subtitle', 'disclaimer'] as const;
+const DOC_STR_COLS = [
+  'title',
+  'subtitle',
+  'disclaimer',
+  'signatureDataUrl',
+  'signedByName',
+  'signedByRole',
+] as const;
 const DOC_JSON_COLS = ['sectionsJson'] as const;
 const EMPTY_COLS = [] as const;
 
@@ -603,6 +613,9 @@ export function encryptProjectDocumentFields<
     subtitle?: string | null;
     sectionsJson?: unknown;
     disclaimer?: string | null;
+    signatureDataUrl?: string | null;
+    signedByName?: string | null;
+    signedByRole?: string | null;
   },
 >(id: string, projectId: string, fields: T): T {
   return applyEncryptFields(

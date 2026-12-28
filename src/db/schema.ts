@@ -109,6 +109,93 @@ export const workspaces = pgTable(
   ],
 );
 
+export const WORKSPACE_ROLES = ['owner', 'admin', 'member'] as const;
+export type WorkspaceRole = (typeof WORKSPACE_ROLES)[number];
+
+export const INVITE_ROLES = ['admin', 'member'] as const;
+export type InviteRole = (typeof INVITE_ROLES)[number];
+
+export const workspaceMembers = pgTable(
+  'workspace_members',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    clerkUserId: text('clerk_user_id'),
+    displayName: text('display_name').notNull(),
+    email: text('email'),
+    role: text('role').notNull().default('member'),
+    status: text('status').notNull().default('active'),
+    isSampleSeat: boolean('is_sample_seat').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('workspace_members_ws_clerk_uidx')
+      .on(table.workspaceId, table.clerkUserId)
+      .where(sql`${table.clerkUserId} is not null`),
+    index('workspace_members_clerk_status_idx').on(
+      table.clerkUserId,
+      table.status,
+    ),
+    index('workspace_members_ws_status_idx').on(
+      table.workspaceId,
+      table.status,
+    ),
+    check(
+      'workspace_members_role_check',
+      sql`${table.role} in ('owner', 'admin', 'member')`,
+    ),
+    check(
+      'workspace_members_status_check',
+      sql`${table.status} in ('active', 'removed')`,
+    ),
+  ],
+);
+
+export const workspaceInvites = pgTable(
+  'workspace_invites',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    token: text('token').notNull().unique(),
+    role: text('role').notNull().default('member'),
+    invitedLabel: text('invited_label'),
+    invitedByMemberId: uuid('invited_by_member_id').references(
+      () => workspaceMembers.id,
+      { onDelete: 'set null' },
+    ),
+    status: text('status').notNull().default('pending'),
+    acceptedByClerkUserId: text('accepted_by_clerk_user_id'),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('workspace_invites_ws_created_idx').on(
+      table.workspaceId,
+      table.createdAt,
+    ),
+    check(
+      'workspace_invites_role_check',
+      sql`${table.role} in ('admin', 'member')`,
+    ),
+    check(
+      'workspace_invites_status_check',
+      sql`${table.status} in ('pending', 'accepted', 'revoked')`,
+    ),
+  ],
+);
+
 export const projects = pgTable(
   'projects',
   {
@@ -129,6 +216,9 @@ export const projects = pgTable(
     estimatedHoursMin: integer('estimated_hours_min'),
     estimatedHoursMax: integer('estimated_hours_max'),
     isCommitted: boolean('is_committed').notNull().default(false),
+    leadMemberId: uuid('lead_member_id').references(() => workspaceMembers.id, {
+      onDelete: 'set null',
+    }),
     currentVersion: integer('current_version').notNull().default(1),
     lastAnalyzedAt: timestamp('last_analyzed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -251,6 +341,9 @@ export const clarificationLinks = pgTable(
     clientNote: text('client_note'),
     integritySig: text('integrity_sig'),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    lastRemindedAt: timestamp('last_reminded_at', { withTimezone: true }),
+    reminderCount: integer('reminder_count').notNull().default(0),
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -318,6 +411,10 @@ export const tasks = pgTable(
     priority: text('priority').notNull().default('normal'),
     estimatedHours: integer('estimated_hours').notNull().default(2),
     dueDate: timestamp('due_date', { withTimezone: true }),
+    assigneeMemberId: uuid('assignee_member_id').references(
+      () => workspaceMembers.id,
+      { onDelete: 'set null' },
+    ),
     notes: text('notes'),
     checklistJson: jsonb('checklist_json')
       .$type<ChecklistItem[]>()
@@ -336,6 +433,7 @@ export const tasks = pgTable(
     index('tasks_project_id_idx').on(table.projectId),
     index('tasks_brief_item_id_idx').on(table.briefItemId),
     index('tasks_workspace_status_idx').on(table.workspaceId, table.status),
+    index('tasks_ws_assignee_idx').on(table.workspaceId, table.assigneeMemberId),
     check(
       'tasks_status_check',
       sql`${table.status} in ('ready_to_start', 'blocked_waiting_on_client', 'done')`,
@@ -487,7 +585,7 @@ export const activityEvents = pgTable(
     index('activity_events_project_idx').on(table.projectId),
     check(
       'activity_events_type_check',
-      sql`${table.eventType} in ('project_created', 'gaps_flagged', 'link_generated', 'client_replied', 'version_updated', 'task_unblocked', 'task_completed', 'scope_committed', 'security_key_enrolled', 'security_key_revoked')`,
+      sql`${table.eventType} in ('project_created', 'gaps_flagged', 'link_generated', 'link_overdue', 'client_replied', 'version_updated', 'task_unblocked', 'task_completed', 'scope_committed', 'security_key_enrolled', 'security_key_revoked')`,
     ),
   ],
 );
@@ -513,6 +611,10 @@ export const projectDocuments = pgTable(
     subtitle: text('subtitle'),
     sectionsJson: jsonb('sections_json').$type<DocumentSection[]>().notNull(),
     disclaimer: text('disclaimer'),
+    signatureDataUrl: text('signature_data_url'),
+    signedByName: text('signed_by_name'),
+    signedByRole: text('signed_by_role'),
+    signedAt: timestamp('signed_at', { withTimezone: true }),
     integritySig: text('integrity_sig'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
@@ -667,3 +769,7 @@ export type WorkspaceSigningKey = typeof workspaceSigningKeys.$inferSelect;
 export type SignatureNonce = typeof signatureNonces.$inferSelect;
 export type BillingInvoice = typeof billingInvoices.$inferSelect;
 export type NewBillingInvoice = typeof billingInvoices.$inferInsert;
+export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
+export type NewWorkspaceMember = typeof workspaceMembers.$inferInsert;
+export type WorkspaceInvite = typeof workspaceInvites.$inferSelect;
+export type NewWorkspaceInvite = typeof workspaceInvites.$inferInsert;

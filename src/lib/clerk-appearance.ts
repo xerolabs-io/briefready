@@ -1,26 +1,42 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { dark } from '@clerk/ui/themes';
+import { useSyncExternalStore } from 'react';
+
+function subscribeToThemeClass(onStoreChange: () => void) {
+  if (typeof document === 'undefined') {
+    return () => {};
+  }
+  const root = document.documentElement;
+  const observer = new MutationObserver(onStoreChange);
+  observer.observe(root, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('storage', onStoreChange);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener('storage', onStoreChange);
+  };
+}
+
+function getIsDarkSnapshot(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.classList.contains('dark');
+}
+
+function getIsDarkServerSnapshot(): boolean {
+  return false;
+}
 
 export function useIsDarkTheme(): boolean {
-  const [isDark, setIsDark] = useState(false);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const sync = () => setIsDark(root.classList.contains('dark'));
-    sync();
-
-    const observer = new MutationObserver(sync);
-    observer.observe(root, { attributes: true, attributeFilter: ['class'] });
-    return () => observer.disconnect();
-  }, []);
-
-  return isDark;
+  return useSyncExternalStore(
+    subscribeToThemeClass,
+    getIsDarkSnapshot,
+    getIsDarkServerSnapshot,
+  );
 }
 
 export function getClerkThemeVariables(
   isDark: boolean,
-  primaryStyle: 'contrast' | 'indigo' = 'indigo'
+  primaryStyle: 'contrast' | 'indigo' = 'indigo',
 ) {
   const colorPrimary =
     primaryStyle === 'contrast' ? (isDark ? '#ffffff' : '#18181b') : '#6366f1';
@@ -32,44 +48,82 @@ export function getClerkThemeVariables(
         colorPrimary,
         colorPrimaryForeground,
         colorTextOnPrimaryBackground: colorPrimaryForeground,
-        colorBackground: '#151722',
-        colorForeground: '#f5f6fa',
-        colorText: '#f5f6fa',
-        colorMutedForeground: '#a1a1aa',
-        colorTextSecondary: '#a1a1aa',
-        colorMuted: '#1e2130',
+        colorBackground: '#0e0f15',
+        colorForeground: '#f4f4f7',
+        colorText: '#f4f4f7',
+        colorMutedForeground: '#989ba7',
+        colorTextSecondary: '#989ba7',
+        colorMuted: '#141620',
         colorBorder: 'rgba(255, 255, 255, 0.12)',
-        colorInput: '#1e2130',
-        colorInputForeground: '#f5f6fa',
-        colorInputBackground: '#1e2130',
-        colorInputText: '#f5f6fa',
-        colorNeutral: '#f5f6fa',
+        colorInput: '#141620',
+        colorInputForeground: '#f4f4f7',
+        colorInputBackground: '#141620',
+        colorInputText: '#f4f4f7',
+        colorNeutral: '#f4f4f7',
         colorShimmer: 'rgba(255, 255, 255, 0.08)',
         fontFamily: 'var(--font-jakarta), ui-sans-serif, system-ui, sans-serif',
         fontFamilyButtons:
           'var(--font-jakarta), ui-sans-serif, system-ui, sans-serif',
-        borderRadius: '1.25rem',
+        borderRadius: '1rem',
       }
     : {
         colorPrimary,
         colorPrimaryForeground,
         colorTextOnPrimaryBackground: colorPrimaryForeground,
         colorBackground: '#ffffff',
-        colorForeground: '#111827',
-        colorText: '#111827',
-        colorMutedForeground: '#6b7280',
-        colorTextSecondary: '#6b7280',
-        colorMuted: '#f4f4f6',
-        colorBorder: 'rgba(17, 24, 39, 0.1)',
-        colorInput: '#f4f4f6',
-        colorInputForeground: '#111827',
-        colorInputBackground: '#f4f4f6',
-        colorInputText: '#111827',
-        colorNeutral: '#111827',
-        colorShimmer: 'rgba(17, 24, 39, 0.06)',
+        colorForeground: '#0b0b0f',
+        colorText: '#0b0b0f',
+        colorMutedForeground: '#5c5f68',
+        colorTextSecondary: '#5c5f68',
+        colorMuted: '#f7f7fa',
+        colorBorder: 'rgba(15, 15, 20, 0.1)',
+        colorInput: '#f7f7fa',
+        colorInputForeground: '#0b0b0f',
+        colorInputBackground: '#f7f7fa',
+        colorInputText: '#0b0b0f',
+        colorNeutral: '#0b0b0f',
+        colorShimmer: 'rgba(15, 15, 20, 0.06)',
         fontFamily: 'var(--font-jakarta), ui-sans-serif, system-ui, sans-serif',
         fontFamilyButtons:
           'var(--font-jakarta), ui-sans-serif, system-ui, sans-serif',
-        borderRadius: '1.25rem',
+        borderRadius: '1rem',
       };
+}
+
+export function getClerkAuthAppearance(isDark: boolean) {
+  return {
+    theme: isDark ? dark : undefined,
+    variables: getClerkThemeVariables(isDark, 'indigo'),
+    elements: {
+      rootBox: 'w-full',
+      cardBox:
+        'w-full rounded-[28px] border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-[var(--nav-shadow)]',
+      card: 'w-full bg-[var(--bg-card)] text-[var(--text-main)] shadow-none rounded-[28px]',
+      headerTitle:
+        'text-[var(--text-main)] font-semibold tracking-tight text-xl',
+      headerSubtitle: 'text-[var(--text-muted)] text-[13.5px]',
+      socialButtonsBlockButton:
+        'border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-main)] hover:bg-black/5 dark:hover:bg-white/10 transition-colors rounded-xl',
+      socialButtonsBlockButtonText: 'text-[var(--text-main)] font-medium',
+      dividerLine: 'bg-[var(--border-subtle)]',
+      dividerText: 'text-[var(--text-muted)] text-xs',
+      formFieldLabel: 'text-[var(--text-main)] text-[13px] font-medium',
+      formFieldInput:
+        'border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-main)] placeholder:text-[var(--text-muted)] rounded-xl focus:border-indigo-500 focus:ring-0',
+      formFieldInputShowPasswordButton: 'text-[var(--text-muted)]',
+      formButtonPrimary:
+        'bg-[#6366f1] hover:bg-[#4f46e5] text-white font-semibold rounded-xl shadow-none transition-colors',
+      footer:
+        'border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 rounded-b-[28px]',
+      footerActionText: 'text-[var(--text-muted)]',
+      footerActionLink:
+        'text-indigo-500 hover:text-indigo-400 font-semibold',
+      identityPreviewText: 'text-[var(--text-main)]',
+      identityPreviewEditButton: 'text-indigo-500',
+      formResendCodeLink: 'text-indigo-500',
+      otpCodeFieldInput:
+        'border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-main)] rounded-xl',
+      alert: 'rounded-xl border border-[var(--border-subtle)]',
+    },
+  };
 }

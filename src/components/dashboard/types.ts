@@ -24,6 +24,11 @@ export interface DashboardActivityItem {
   title: string;
   detail: string | null;
   createdAtIso: string;
+  isUrgent?: boolean;
+  overdueHours?: number | null;
+  linkToken?: string | null;
+  clientName?: string | null;
+  projectTitle?: string | null;
 }
 
 export interface DashboardTaskItem {

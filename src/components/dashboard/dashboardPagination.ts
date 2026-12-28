@@ -127,6 +127,11 @@ export function getEventBadge(eventType: string): {
         label: 'Needs details',
         classes: 'bg-[var(--t-warning-bg)] text-[var(--t-on-warning-bg)]',
       };
+    case 'link_overdue':
+      return {
+        label: 'Overdue · 48h+',
+        classes: 'bg-[var(--t-error)] text-white',
+      };
     case 'link_generated':
       return {
         label: 'Questions sent',

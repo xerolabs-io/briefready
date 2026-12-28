@@ -24,6 +24,7 @@ import { newId } from '@/lib/ids';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
 import { signBillingInvoice } from '@/lib/security/integrity';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
+import { canManageBilling } from '@/lib/team/rbac';
 
 const subscribeBodySchema = z.object({
   planTier: z.enum(PLAN_TIERS),
@@ -57,6 +58,16 @@ export async function POST(request: Request) {
     maxBodyBytes: 16 * 1024,
   });
   if (!guard.ok) return guard.response;
+
+  if (!canManageBilling(guard.ctx.role)) {
+    return withRateLimitHeaders(
+      NextResponse.json(
+        { error: 'Only workspace owners can update workspace billing plans.' },
+        { status: 403 },
+      ),
+      guard.rateLimit,
+    );
+  }
 
   const parsed = subscribeBodySchema.safeParse(guard.parsed);
   if (!parsed.success) {

@@ -13,12 +13,14 @@ import {
   PencilLine,
   Plus,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { MarkdownMessage } from '@/components/project/MarkdownMessage';
+import type { SerializedTeamMember } from '@/lib/team/members';
 import type {
   TaskChecklistItem,
   TaskPriority,
@@ -30,6 +32,7 @@ import type {
 interface TaskDetailDrawerProps {
   task: WorkspaceTaskRow | null;
   projects: TaskProjectOption[];
+  teamMembers?: SerializedTeamMember[];
   onClose: () => void;
   onPatchTask: (
     taskId: string,
@@ -65,6 +68,7 @@ function isoToDateInput(iso: string | null): string {
 export function TaskDetailDrawer({
   task,
   projects,
+  teamMembers = [],
   onClose,
   onPatchTask,
   onDeleteTask,
@@ -376,6 +380,32 @@ export function TaskDetailDrawer({
                 ))}
               </select>
             </div>
+
+            {teamMembers.length > 0 && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[130px_1fr] sm:items-center">
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted">
+                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Assignee</span>
+                </span>
+                <select
+                  value={task.assigneeMemberId ?? ''}
+                  aria-label="Task assignee"
+                  onChange={(e) =>
+                    void saveImmediate({
+                      assigneeMemberId: e.target.value ? e.target.value : null,
+                    })
+                  }
+                  className="w-full max-w-[300px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-[13px]"
+                >
+                  <option value="">Unassigned</option>
+                  {teamMembers.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.displayName} ({member.role})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-[130px_1fr] sm:items-center">
               <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted">

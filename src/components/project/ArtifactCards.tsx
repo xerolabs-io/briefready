@@ -11,9 +11,11 @@ import {
   Layers,
   Mail,
   MessageSquare,
+  PenTool,
+  ShieldCheck,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { CopilotArtifact } from '@/components/project/types';
+import type { CopilotArtifact, RoomDocument } from '@/components/project/types';
 import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
 import { isDocumentExportAllowed } from '@/lib/security/integrity-views';
 
@@ -22,8 +24,10 @@ interface ArtifactCardProps {
   projectTitle: string;
   clientName: string;
   integrityStatus?: 'verified' | 'tampered' | 'unsealed';
+  liveDoc?: RoomDocument | null;
   onPreviewDocument: (
     doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
+    mode?: 'preview' | 'edit' | 'sign',
   ) => void;
 }
 
@@ -32,6 +36,7 @@ export function ArtifactCard({
   projectTitle,
   clientName,
   integrityStatus,
+  liveDoc = null,
   onPreviewDocument,
 }: ArtifactCardProps) {
   const [copied, setCopied] = useState(false);
@@ -166,13 +171,19 @@ export function ArtifactCard({
   }
 
   if (artifact.type === 'document_pdf') {
-    const isTampered = integrityStatus === 'tampered';
-    const isUnsealed = integrityStatus === 'unsealed';
-    const isExportBlocked = !isDocumentExportAllowed(integrityStatus);
+    const resolvedDocType = liveDoc?.docType ?? artifact.docType;
+    const resolvedTitle = liveDoc?.title ?? artifact.title;
+    const resolvedSubtitle = liveDoc ? liveDoc.subtitle : artifact.subtitle;
+    const resolvedSections = liveDoc?.sectionsJson ?? artifact.sections;
+    const resolvedDisclaimer = liveDoc ? liveDoc.disclaimer : artifact.disclaimer;
+    const resolvedStatus = liveDoc?.integrityStatus ?? integrityStatus;
+    const isTampered = resolvedStatus === 'tampered';
+    const isUnsealed = resolvedStatus === 'unsealed';
+    const isExportBlocked = !isDocumentExportAllowed(resolvedStatus);
     const typeLabel =
-      artifact.docType === 'agreement'
+      resolvedDocType === 'agreement'
         ? 'Scope Agreement PDF'
-        : artifact.docType === 'proposal'
+        : resolvedDocType === 'proposal'
           ? 'Client Proposal PDF'
           : 'Scope Summary PDF';
 
@@ -188,6 +199,12 @@ export function ArtifactCard({
                 <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-500">
                   {typeLabel}
                 </span>
+                {liveDoc?.signedAt && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                    E-Signed
+                  </span>
+                )}
                 {isTampered && (
                   <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                     Tamper Detected &mdash; Export Blocked
@@ -200,26 +217,26 @@ export function ArtifactCard({
                 )}
               </div>
               <h4 className="mt-0.5 text-[15.5px] font-semibold leading-snug">
-                {artifact.title}
+                {resolvedTitle}
               </h4>
-              {artifact.subtitle && (
+              {resolvedSubtitle && (
                 <p className="mt-0.5 text-[12.5px] text-muted">
-                  {artifact.subtitle}
+                  {resolvedSubtitle}
                 </p>
               )}
 
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {artifact.sections.slice(0, 4).map((sec, idx) => (
+                {resolvedSections.slice(0, 4).map((sec, idx) => (
                   <span
-                    key={sec.heading}
+                    key={`${idx}-${sec.heading}`}
                     className="bg-subtle rounded-full border border-[var(--border-subtle)] px-2.5 py-0.5 text-[11.5px] text-muted"
                   >
                     {idx + 1}. {sec.heading}
                   </span>
                 ))}
-                {artifact.sections.length > 4 && (
+                {resolvedSections.length > 4 && (
                   <span className="text-[11.5px] text-muted">
-                    +{artifact.sections.length - 4} more
+                    +{resolvedSections.length - 4} more
                   </span>
                 )}
               </div>
@@ -229,12 +246,23 @@ export function ArtifactCard({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => onPreviewDocument(artifact)}
+              onClick={() => onPreviewDocument(artifact, 'preview')}
               className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Preview</span>
             </button>
+
+            {liveDoc && (
+              <button
+                type="button"
+                onClick={() => onPreviewDocument(artifact, 'edit')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+              >
+                <PenTool className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
+                <span>{liveDoc.signedAt ? 'Edit' : 'Edit & Sign'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -242,13 +270,22 @@ export function ArtifactCard({
               onClick={() => {
                 if (isExportBlocked) return;
                 downloadProjectDocumentPdf({
-                  docType: artifact.docType,
-                  title: artifact.title,
-                  subtitle: artifact.subtitle,
+                  docType: resolvedDocType,
+                  title: resolvedTitle,
+                  subtitle: resolvedSubtitle,
                   projectTitle,
                   clientName,
-                  sections: artifact.sections,
-                  disclaimer: artifact.disclaimer,
+                  sections: resolvedSections,
+                  disclaimer: resolvedDisclaimer,
+                  signature:
+                    liveDoc?.signatureDataUrl && liveDoc.signedByName
+                      ? {
+                          dataUrl: liveDoc.signatureDataUrl,
+                          signedByName: liveDoc.signedByName,
+                          signedByRole: liveDoc.signedByRole,
+                          signedAtIso: liveDoc.signedAt,
+                        }
+                      : null,
                 });
               }}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#18181b] px-4 py-2 text-[12.5px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
@@ -260,7 +297,7 @@ export function ArtifactCard({
         </div>
 
         <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 px-4 py-2 text-[11.5px] text-muted sm:px-5">
-          {artifact.disclaimer ||
+          {resolvedDisclaimer ||
             'Draft prepared with BriefReady — review scope and legal terms before signing.'}
         </div>
       </div>

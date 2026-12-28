@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { BriefDiff, BriefSnapshot, DocumentSection } from '@/db/schema';
 
 export type IntegrityStatus = 'verified' | 'tampered' | 'unsealed';
@@ -110,10 +110,22 @@ export interface ProjectDocumentSealInput {
   subtitle: string | null;
   sectionsJson: DocumentSection[];
   disclaimer: string | null;
+  signedByName?: string | null;
+  signedByRole?: string | null;
+  signedAtIso?: string | null;
+  signatureHash?: string | null;
 }
 
-export function signProjectDocument(input: ProjectDocumentSealInput): string {
-  return computeRecordHmac('project_document_v1', {
+export function computeSignatureDigest(
+  dataUrl: string | null | undefined,
+): string | null {
+  const trimmed = dataUrl?.trim();
+  if (!trimmed) return null;
+  return createHash('sha256').update(trimmed).digest('hex');
+}
+
+function buildDocumentSealPayload(input: ProjectDocumentSealInput) {
+  const base = {
     workspaceId: input.workspaceId,
     projectId: input.projectId,
     docType: input.docType,
@@ -121,7 +133,21 @@ export function signProjectDocument(input: ProjectDocumentSealInput): string {
     subtitle: input.subtitle ?? null,
     sectionsJson: input.sectionsJson,
     disclaimer: input.disclaimer ?? null,
-  });
+  };
+  if (!input.signedAtIso) {
+    return base;
+  }
+  return {
+    ...base,
+    signedByName: input.signedByName ?? null,
+    signedByRole: input.signedByRole ?? null,
+    signedAtIso: input.signedAtIso,
+    signatureHash: input.signatureHash ?? null,
+  };
+}
+
+export function signProjectDocument(input: ProjectDocumentSealInput): string {
+  return computeRecordHmac('project_document_v1', buildDocumentSealPayload(input));
 }
 
 export function verifyProjectDocument(
@@ -129,15 +155,7 @@ export function verifyProjectDocument(
 ): IntegrityStatus {
   return verifyRecordHmac(
     'project_document_v1',
-    {
-      workspaceId: input.workspaceId,
-      projectId: input.projectId,
-      docType: input.docType,
-      title: input.title,
-      subtitle: input.subtitle ?? null,
-      sectionsJson: input.sectionsJson,
-      disclaimer: input.disclaimer ?? null,
-    },
+    buildDocumentSealPayload(input),
     input.integritySig,
   );
 }

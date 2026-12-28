@@ -12,6 +12,7 @@ import {
   projectMessages,
   projects,
   tasks,
+  workspaceMembers,
   type BriefDiff,
   type BriefSnapshot,
 } from '@/db/schema';
@@ -19,8 +20,10 @@ import { computePriorityAndRisk, scanMessageSignals } from '@/lib/analyzer/rules
 import { newClarificationToken, newId } from '@/lib/ids';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
 import {
+  computeSignatureDigest,
   signBriefVersion,
   signClarificationLink,
+  signProjectDocument,
 } from '@/lib/security/integrity';
 import {
   annotateDocumentIntegrity,
@@ -38,11 +41,13 @@ import {
   encryptBriefVersionFields,
   encryptClarificationLinkFields,
   encryptClarificationQuestionFields,
+  encryptProjectDocumentFields,
   encryptProjectFields,
   encryptProjectMessageFields,
   encryptWorkerJobPayload,
 } from '@/lib/security/project-crypto';
 import { withRateLimitHeaders } from '@/lib/security/rate-limit';
+import { canDeleteProjects } from '@/lib/team/rbac';
 import { enqueueWorkerJob } from '@/lib/worker-queue';
 import { processClaimedWorkerJobById } from '@/lib/worker-runner';
 
@@ -59,6 +64,7 @@ const patchProjectSchema = z.object({
   budgetText: z.string().trim().min(1).max(160).optional(),
   estimatedHoursMin: z.number().int().min(1).max(500).optional(),
   estimatedHoursMax: z.number().int().min(1).max(500).optional(),
+  leadMemberId: z.string().uuid().nullable().optional(),
   itemEdit: z
     .object({
       itemId: z.string().uuid(),
@@ -109,6 +115,37 @@ const pastedReplyPatchSchema = z.object({
   channel: z.enum(['email', 'whatsapp', 'slack', 'other']).default('email'),
   targetLinkId: z.string().uuid().nullable().optional(),
   markLinkSubmitted: z.boolean().optional().default(false),
+});
+
+const documentEditPatchSchema = z.object({
+  docId: z.string().uuid(),
+  docType: z.enum(['agreement', 'proposal', 'scope_summary']),
+  title: z
+    .string()
+    .trim()
+    .min(2, 'Document title must be at least 2 characters.')
+    .max(160),
+  subtitle: z.string().trim().max(240).nullable().optional(),
+  disclaimer: z.string().trim().max(400).nullable().optional(),
+  sections: z
+    .array(
+      z.object({
+        heading: z.string().trim().min(1, 'Section heading cannot be empty.').max(140),
+        body: z.string().trim().min(1, 'Section body cannot be empty.').max(4000),
+        bullets: z.array(z.string().trim().min(1).max(400)).max(20).optional(),
+      }),
+    )
+    .min(1, 'Keep at least one section in the document.')
+    .max(15),
+  signatureAction: z.enum(['keep', 'sign', 'clear']).optional().default('keep'),
+  signatureDataUrl: z
+    .string()
+    .max(150_000, 'Signature image payload is too large.')
+    .regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/, 'Invalid PNG signature format.')
+    .nullable()
+    .optional(),
+  signedByName: z.string().trim().min(1).max(120).nullable().optional(),
+  signedByRole: z.string().trim().max(120).nullable().optional(),
 });
 
 async function loadScopedProjectDetail(workspaceId: string, projectId: string) {
@@ -229,6 +266,16 @@ export async function GET(
   if (!guard.ok) return guard.response;
   const { ctx: workspaceCtx, rateLimit } = guard;
 
+  if (!canDeleteProjects(workspaceCtx.role)) {
+    return withRateLimitHeaders(
+      Response.json(
+        { error: 'Only workspace owners or admins can delete projects.' },
+        { status: 403 },
+      ),
+      rateLimit,
+    );
+  }
+
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
     return Response.json({ error: 'Invalid project ID' }, { status: 400 });
@@ -255,13 +302,14 @@ export async function PATCH(
   request: NextRequest,
   ctx: RouteContext<'/api/projects/[id]'>,
 ) {
-  const isPastedReplyAction =
-    request.nextUrl.searchParams.get('action') === 'pasted_reply';
+  const actionParam = request.nextUrl.searchParams.get('action');
+  const isPastedReplyAction = actionParam === 'pasted_reply';
+  const isDocumentEditAction = actionParam === 'document_edit';
 
   const guard = await requireSecuredWorkspaceRequest(request, {
     rateLimitPool: isPastedReplyAction ? 'ai_intake' : 'workspace_write',
     readJsonBody: true,
-    maxBodyBytes: 64 * 1024,
+    maxBodyBytes: isDocumentEditAction ? 256 * 1024 : 64 * 1024,
   });
   if (!guard.ok) return guard.response;
   const { ctx: workspaceCtx, parsed: rawBody, rateLimit } = guard;
@@ -422,6 +470,139 @@ export async function PATCH(
     );
   }
 
+  if (isDocumentEditAction) {
+    const docParsed = documentEditPatchSchema.safeParse(rawBody);
+    if (!docParsed.success) {
+      return Response.json(
+        {
+          error:
+            docParsed.error.issues[0]?.message ||
+            'Invalid document edit payload.',
+        },
+        { status: 400 },
+      );
+    }
+
+    const db = getDb();
+    const {
+      docId,
+      docType,
+      title,
+      subtitle,
+      disclaimer,
+      sections,
+      signatureAction,
+      signatureDataUrl,
+      signedByName,
+      signedByRole,
+    } = docParsed.data;
+
+    const [rawDoc] = await db
+      .select()
+      .from(projectDocuments)
+      .where(
+        and(
+          eq(projectDocuments.id, docId),
+          eq(projectDocuments.projectId, id),
+          eq(projectDocuments.workspaceId, workspaceCtx.workspace.id),
+        ),
+      )
+      .limit(1);
+
+    if (!rawDoc) {
+      return Response.json({ error: 'Document not found' }, { status: 404 });
+    }
+    const existingDoc = decryptProjectDocumentRow(rawDoc);
+
+    const now = new Date();
+    let nextSigDataUrl = existingDoc.signatureDataUrl ?? null;
+    let nextSignedByName = existingDoc.signedByName ?? null;
+    let nextSignedByRole = existingDoc.signedByRole ?? null;
+    let nextSignedAt: Date | null = existingDoc.signedAt ?? null;
+
+    if (signatureAction === 'clear') {
+      nextSigDataUrl = null;
+      nextSignedByName = null;
+      nextSignedByRole = null;
+      nextSignedAt = null;
+    } else if (signatureAction === 'sign') {
+      if (!signatureDataUrl || !signedByName) {
+        return Response.json(
+          { error: 'Provide both signer name and signature to sign.' },
+          { status: 400 },
+        );
+      }
+      nextSigDataUrl = signatureDataUrl;
+      nextSignedByName = signedByName;
+      nextSignedByRole = signedByRole?.trim() || null;
+      nextSignedAt = now;
+    }
+
+    const cleanSubtitle = subtitle?.trim() || null;
+    const cleanDisclaimer = disclaimer?.trim() || null;
+    const normalizedSections = sections.map((sec) => ({
+      heading: sec.heading,
+      body: sec.body,
+      ...(sec.bullets && sec.bullets.length > 0 ? { bullets: sec.bullets } : {}),
+    }));
+
+    const signedAtIso = nextSignedAt ? nextSignedAt.toISOString() : null;
+    const integritySig = signProjectDocument({
+      workspaceId: workspaceCtx.workspace.id,
+      projectId: id,
+      docType,
+      title,
+      subtitle: cleanSubtitle,
+      sectionsJson: normalizedSections,
+      disclaimer: cleanDisclaimer,
+      signedByName: nextSignedByName,
+      signedByRole: nextSignedByRole,
+      signedAtIso,
+      signatureHash: signedAtIso
+        ? computeSignatureDigest(nextSigDataUrl)
+        : null,
+    });
+
+    const encDoc = encryptProjectDocumentFields(docId, id, {
+      title,
+      subtitle: cleanSubtitle,
+      sectionsJson: normalizedSections,
+      disclaimer: cleanDisclaimer,
+      signatureDataUrl: nextSigDataUrl,
+      signedByName: nextSignedByName,
+      signedByRole: nextSignedByRole,
+    });
+
+    await db
+      .update(projectDocuments)
+      .set({
+        docType,
+        title: encDoc.title,
+        subtitle: encDoc.subtitle,
+        sectionsJson: encDoc.sectionsJson as typeof rawDoc.sectionsJson,
+        disclaimer: encDoc.disclaimer,
+        signatureDataUrl: encDoc.signatureDataUrl,
+        signedByName: encDoc.signedByName,
+        signedByRole: encDoc.signedByRole,
+        signedAt: nextSignedAt,
+        integritySig,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(projectDocuments.id, docId),
+          eq(projectDocuments.projectId, id),
+          eq(projectDocuments.workspaceId, workspaceCtx.workspace.id),
+        ),
+      );
+
+    const detail = await loadScopedProjectDetail(
+      workspaceCtx.workspace.id,
+      id,
+    );
+    return withRateLimitHeaders(Response.json(detail), rateLimit);
+  }
+
   const parsed = patchProjectSchema.safeParse(rawBody);
   if (!parsed.success) {
     return Response.json(
@@ -447,6 +628,26 @@ export async function PATCH(
   }
   const existing = decryptProjectRow(rawExisting);
 
+  if (parsed.data.leadMemberId) {
+    const [leadSeat] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.id, parsed.data.leadMemberId),
+          eq(workspaceMembers.workspaceId, workspaceCtx.workspace.id),
+          eq(workspaceMembers.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (!leadSeat) {
+      return Response.json(
+        { error: 'Selected project lead is not an active team member.' },
+        { status: 400 },
+      );
+    }
+  }
+
   await db.transaction(async (tx) => {
     const projectUpdates: Partial<typeof projects.$inferInsert> = {
       updatedAt: new Date(),
@@ -461,6 +662,9 @@ export async function PATCH(
     }
     if (parsed.data.isCommitted !== undefined) {
       projectUpdates.isCommitted = parsed.data.isCommitted;
+    }
+    if (parsed.data.leadMemberId !== undefined) {
+      projectUpdates.leadMemberId = parsed.data.leadMemberId;
     }
     if (parsed.data.deadlineText !== undefined) {
       projectUpdates.deadlineText = parsed.data.deadlineText;
@@ -726,6 +930,7 @@ export async function PATCH(
           .set({
             status: 'active',
             token: activeToken,
+            activatedAt: now,
             integritySig: signClarificationLink({
               id: target.id,
               projectId: id,
@@ -956,6 +1161,16 @@ export async function DELETE(
   });
   if (!guard.ok) return guard.response;
   const { ctx: workspaceCtx, rateLimit } = guard;
+
+  if (!canDeleteProjects(workspaceCtx.role)) {
+    return withRateLimitHeaders(
+      Response.json(
+        { error: 'Only workspace owners or admins can delete projects.' },
+        { status: 403 },
+      ),
+      rateLimit,
+    );
+  }
 
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {

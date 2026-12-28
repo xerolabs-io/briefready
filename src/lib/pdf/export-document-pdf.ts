@@ -9,6 +9,12 @@ export interface ExportDocumentPdfInput {
   clientName: string;
   sections: DocumentSection[];
   disclaimer?: string | null;
+  signature?: {
+    dataUrl: string;
+    signedByName: string;
+    signedByRole?: string | null;
+    signedAtIso?: string | null;
+  } | null;
 }
 
 export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
@@ -130,9 +136,9 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
     y += 10;
   });
 
-  // Acceptance / Signature Block for Agreements
-  if (input.docType === 'agreement') {
-    ensureSpace(96);
+  // Acceptance / Signature Block for Agreements or signed Documents
+  if (input.docType === 'agreement' || input.signature) {
+    ensureSpace(124);
     y += 10;
     doc.setDrawColor(209, 213, 219);
     doc.line(margin, y, margin + maxWidth, y);
@@ -142,18 +148,57 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
     doc.setFontSize(10.5);
     doc.setTextColor(17, 24, 39);
     doc.text('Acceptance & Authorization', margin, y);
-    y += 26;
+    y += 18;
 
     const colWidth = (maxWidth - 28) / 2;
+    const rightColX = margin + colWidth + 28;
+    const sigLineY = y + 36;
+
+    if (input.signature?.dataUrl) {
+      try {
+        doc.addImage(input.signature.dataUrl, 'PNG', rightColX, y, 130, 32);
+      } catch {
+        // Fallback cleanly to printed name if image decode fails
+      }
+    }
+
     doc.setDrawColor(156, 163, 175);
-    doc.line(margin, y + 18, margin + colWidth, y + 18);
-    doc.line(margin + colWidth + 28, y + 18, margin + maxWidth, y + 18);
+    doc.line(margin, sigLineY, margin + colWidth, sigLineY);
+    doc.line(rightColX, sigLineY, margin + maxWidth, sigLineY);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(107, 114, 128);
-    doc.text(`${input.clientName} · Signature & Date`, margin, y + 32);
-    doc.text('Freelancer · Signature & Date', margin + colWidth + 28, y + 32);
+    doc.text(`${input.clientName} · Signature & Date`, margin, sigLineY + 14);
+
+    if (input.signature) {
+      const signedDate = input.signature.signedAtIso
+        ? new Date(input.signature.signedAtIso).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          })
+        : new Date().toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          });
+      const roleSuffix = input.signature.signedByRole
+        ? ` (${input.signature.signedByRole})`
+        : '';
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(17, 24, 39);
+      doc.text(
+        `${input.signature.signedByName}${roleSuffix}`,
+        rightColX,
+        sigLineY + 14,
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(107, 114, 128);
+      doc.text(`E-signed ${signedDate}`, rightColX, sigLineY + 26);
+    } else {
+      doc.text('Freelancer · Signature & Date', rightColX, sigLineY + 14);
+    }
   }
 
   // Disclaimer Footer on all pages

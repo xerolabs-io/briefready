@@ -1,15 +1,11 @@
 'use client';
 
 import {
-  AlertTriangle,
   Check,
   CheckCircle2,
   ClipboardCopy,
-  Copy,
-  Download,
   Edit3,
   ExternalLink,
-  FileText,
   ListChecks,
   Loader2,
   Maximize2,
@@ -30,7 +26,6 @@ import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { ArtifactCard } from '@/components/project/ArtifactCards';
 import { MarkdownMessage } from '@/components/project/MarkdownMessage';
 import type {
@@ -40,8 +35,6 @@ import type {
   RoomMessage,
   RoomProject,
 } from '@/components/project/types';
-import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
-import { isDocumentExportAllowed } from '@/lib/security/integrity-views';
 
 interface ProjectChatTabProps {
   project: RoomProject;
@@ -60,6 +53,10 @@ interface ProjectChatTabProps {
   onCopyClientMessage: (link: RoomLink) => void;
   copiedLinkId: string | null;
   onOpenQuestionsTab: () => void;
+  onOpenDocumentEditor: (
+    doc: RoomDocument,
+    mode?: 'preview' | 'edit' | 'sign',
+  ) => void;
 }
 
 function getContextualSuggestions(
@@ -148,6 +145,7 @@ export function ProjectChatTab({
   onCopyClientMessage,
   copiedLinkId,
   onOpenQuestionsTab,
+  onOpenDocumentEditor,
 }: ProjectChatTabProps) {
   const [draftChat, setDraftChat] = useState('');
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
@@ -158,29 +156,26 @@ export function ProjectChatTab({
   const [padWidth, setPadWidth] = useState(480);
   const [isResizingPad, setIsResizingPad] = useState(false);
   const resizeCleanupRef = useRef<(() => void) | null>(null);
-  const [previewDoc, setPreviewDoc] = useState<
-    Extract<CopilotArtifact, { type: 'document_pdf' }> | null
-  >(null);
-  const [copiedDocText, setCopiedDocText] = useState(false);
+
+  function resolveStoredDocument(
+    doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
+  ): RoomDocument | null {
+    return (
+      (doc.docId ? documents.find((d) => d.id === doc.docId) : undefined) ??
+      documents.find((d) => d.title === doc.title && d.docType === doc.docType) ??
+      null
+    );
+  }
 
   function resolveDocIntegrityStatus(
     doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
   ): 'verified' | 'tampered' | 'unsealed' {
-    const matched = doc.docId
-      ? documents.find((d) => d.id === doc.docId)
-      : documents.find(
-          (d) => d.title === doc.title && d.docType === doc.docType,
-        );
+    const matched = resolveStoredDocument(doc);
     if (!matched) {
       return doc.docId ? 'tampered' : 'unsealed';
     }
     return matched.integrityStatus ?? 'unsealed';
   }
-
-  const previewIntegrityStatus = previewDoc
-    ? resolveDocIntegrityStatus(previewDoc)
-    : undefined;
-  const isPreviewBlocked = !isDocumentExportAllowed(previewIntegrityStatus);
 
   useEffect(() => {
     return () => {
@@ -254,23 +249,6 @@ export function ProjectChatTab({
     prevMsgCountRef.current = messages.length;
   }, [messages.length, sendingChat]);
 
-  useEffect(() => {
-    if (!previewDoc) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setPreviewDoc(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [previewDoc]);
-
   async function handleSubmitChat(e?: FormEvent) {
     e?.preventDefault();
     const trimmed = draftChat.trim();
@@ -293,27 +271,6 @@ export function ProjectChatTab({
     await onAddQuestion(trimmed, editableLink?.id);
     setNewQuestionText('');
     setAddingQuestion(false);
-  }
-
-  async function handleCopyDocumentText(
-    doc: Extract<CopilotArtifact, { type: 'document_pdf' }>,
-  ) {
-    const plainText = [
-      doc.title,
-      doc.subtitle ? `${doc.subtitle}\n` : '',
-      ...doc.sections.map((s, idx) => {
-        const bulletLines = s.bullets?.length
-          ? `\n${s.bullets.map((b) => `- ${b}`).join('\n')}`
-          : '';
-        return `${idx + 1}. ${s.heading}\n${s.body}${bulletLines}`;
-      }),
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-
-    await navigator.clipboard.writeText(plainText).catch(() => undefined);
-    setCopiedDocText(true);
-    window.setTimeout(() => setCopiedDocText(false), 2000);
   }
 
   return (
@@ -495,7 +452,31 @@ export function ProjectChatTab({
                             ? resolveDocIntegrityStatus(artifact)
                             : undefined
                         }
-                        onPreviewDocument={(doc) => setPreviewDoc(doc)}
+                        liveDoc={
+                          artifact.type === 'document_pdf'
+                            ? resolveStoredDocument(artifact)
+                            : null
+                        }
+                        onPreviewDocument={(doc, docMode = 'preview') => {
+                          const stored = resolveStoredDocument(doc);
+                          if (stored) {
+                            onOpenDocumentEditor(stored, docMode);
+                            return;
+                          }
+                          onOpenDocumentEditor(
+                            {
+                              id: doc.docId ?? `ephemeral-${msg.id}`,
+                              docType: doc.docType,
+                              title: doc.title,
+                              subtitle: doc.subtitle ?? null,
+                              sectionsJson: doc.sections,
+                              disclaimer: doc.disclaimer ?? null,
+                              integrityStatus: resolveDocIntegrityStatus(doc),
+                              createdAt: msg.createdAt,
+                            },
+                            'preview',
+                          );
+                        }}
                       />
                     )}
                   </div>
@@ -993,187 +974,6 @@ export function ProjectChatTab({
         </div>
       </section>
 
-      {/* Slide-Over Drawer 2: Document PDF Reader Preview */}
-      {previewDoc &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="animate-backdrop-in fixed inset-0 z-[100] flex justify-end bg-black/55 backdrop-blur-md"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="doc-preview-title"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setPreviewDoc(null);
-            }}
-          >
-            <div className="animate-drawer-in subtle-scrollbar flex h-full w-full max-w-2xl flex-col justify-between overflow-y-auto border-l border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 text-[var(--t-text)] shadow-2xl sm:p-8">
-              <div>
-                <div className="flex items-start justify-between gap-4 border-b border-[var(--t-hairline)] pb-5">
-                  <div className="flex min-w-0 flex-1 items-start gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--t-accent-soft)] text-[var(--t-accent)]">
-                      <FileText className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <span className="home-font-mono text-[12px] font-medium text-[var(--t-accent)]">
-                        {previewDoc.docType === 'agreement'
-                          ? 'Project scope agreement'
-                          : previewDoc.docType === 'proposal'
-                            ? 'Client proposal'
-                            : 'Scope summary'}
-                      </span>
-                      <h3
-                        id="doc-preview-title"
-                        className="mt-0.5 text-xl font-semibold tracking-tight sm:text-2xl"
-                      >
-                        {previewDoc.title}
-                      </h3>
-                      {previewDoc.subtitle && (
-                        <p className="mt-1 text-[13.5px] text-muted">
-                          {previewDoc.subtitle}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDoc(null)}
-                    aria-label="Close document preview"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] text-muted transition hover:text-[var(--text-main)] cursor-pointer"
-                  >
-                    <X className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                </div>
-
-                {/* Metadata Summary Box */}
-                {isPreviewBlocked && (
-                  <div
-                    className={`mt-5 flex items-start gap-2.5 rounded-2xl border p-3.5 text-[13px] ${
-                      previewIntegrityStatus === 'tampered'
-                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                        : 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-                    }`}
-                  >
-                    <AlertTriangle
-                      className="mt-0.5 h-4 w-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <p>
-                      {previewIntegrityStatus === 'tampered'
-                        ? 'Integrity verification failed for the stored record of this document. PDF export is disabled until the document is regenerated or re-sealed.'
-                        : 'This document record lacks a verified integrity seal. Regenerate or backfill integrity seals before exporting to PDF.'}
-                    </p>
-                  </div>
-                )}
-
-                <div className="mt-5 grid grid-cols-1 gap-3 rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4 sm:grid-cols-2">
-                  <div>
-                    <p className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
-                      Client
-                    </p>
-                    <p className="mt-0.5 text-[14px] font-medium text-[var(--t-text-strong)]">
-                      {project.clientName}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="home-font-mono text-[12px] font-medium text-[var(--t-text-muted)]">
-                      Project
-                    </p>
-                    <p className="mt-0.5 text-[14px] font-medium text-[var(--t-text-strong)]">
-                      {project.title}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Document Clauses */}
-                <div className="mt-6 space-y-6">
-                  {previewDoc.sections.map((sec, idx) => (
-                    <section key={sec.heading} className="space-y-2">
-                      <h4 className="text-[16px] font-semibold tracking-tight">
-                        {idx + 1}. {sec.heading}
-                      </h4>
-                      <p className="text-[14.5px] leading-relaxed text-[#4b5563] dark:text-[#d4d4d8]">
-                        {sec.body}
-                      </p>
-                      {sec.bullets && sec.bullets.length > 0 && (
-                        <ul className="list-disc space-y-1.5 pl-5 text-[14px] text-[#4b5563] marker:text-indigo-500 dark:text-[#d4d4d8]">
-                          {sec.bullets.map((bullet) => (
-                            <li key={bullet}>{bullet}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </section>
-                  ))}
-                </div>
-
-                {previewDoc.docType === 'agreement' && (
-                  <div className="mt-8 grid grid-cols-1 gap-6 border-t border-[var(--border-subtle)] pt-6 sm:grid-cols-2">
-                    <div>
-                      <div className="h-8 border-b border-[var(--border-subtle)]" />
-                      <p className="mt-2 text-[12px] text-muted">
-                        {project.clientName} &middot; Signature &amp; Date
-                      </p>
-                    </div>
-                    <div>
-                      <div className="h-8 border-b border-[var(--border-subtle)]" />
-                      <p className="mt-2 text-[12px] text-muted">
-                        Freelancer &middot; Signature &amp; Date
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                <p className="mt-6 text-[12px] italic text-muted">
-                  {previewDoc.disclaimer ||
-                    'Draft prepared with BriefReady — please review all scope, payment, and legal terms before signing.'}
-                </p>
-              </div>
-
-              {/* Sticky Footer Actions */}
-              <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5 border-t border-[var(--border-subtle)] pt-5">
-                <button
-                  type="button"
-                  onClick={() => void handleCopyDocumentText(previewDoc)}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-4 py-2 text-[13px] font-medium transition hover:bg-[var(--bg-subtle)] cursor-pointer"
-                >
-                  {copiedDocText ? (
-                    <Check
-                      className="h-4 w-4 text-emerald-500"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Copy className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  <span>{copiedDocText ? 'Copied Text' : 'Copy Text'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isPreviewBlocked}
-                  onClick={() => {
-                    if (isPreviewBlocked) return;
-                    downloadProjectDocumentPdf({
-                      docType: previewDoc.docType,
-                      title: previewDoc.title,
-                      subtitle: previewDoc.subtitle,
-                      projectTitle: project.title,
-                      clientName: project.clientName,
-                      sections: previewDoc.sections,
-                      disclaimer: previewDoc.disclaimer,
-                    });
-                  }}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#18181b] px-5 py-2 text-[13.5px] font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-[#0b0b0f] cursor-pointer"
-                >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {isPreviewBlocked ? 'Export Blocked' : 'Download PDF'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
     </>
   );
 }

@@ -10,6 +10,8 @@ import {
   projectMessages,
   projects,
   tasks,
+  workspaceInvites,
+  workspaceMembers,
   workspaceNotes,
   type BriefSnapshot,
 } from '@/db/schema';
@@ -98,6 +100,45 @@ export async function seedDemoWorkspaceProjects(
   await db.transaction(async (tx) => {
     await tx.delete(activityEvents).where(eq(activityEvents.workspaceId, workspaceId));
     await tx.delete(projects).where(eq(projects.workspaceId, workspaceId));
+    await tx.delete(workspaceInvites).where(eq(workspaceInvites.workspaceId, workspaceId));
+    await tx.delete(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId));
+
+    const demoOwnerMemberId = newId();
+    const demoAdminMemberId = newId();
+    const demoMemberId = newId();
+
+    await tx.insert(workspaceMembers).values([
+      {
+        id: demoOwnerMemberId,
+        workspaceId,
+        clerkUserId: null,
+        displayName: 'You · Agency Lead',
+        email: 'owner@demo.briefready.app',
+        role: 'owner',
+        status: 'active',
+        isSampleSeat: false,
+      },
+      {
+        id: demoAdminMemberId,
+        workspaceId,
+        clerkUserId: null,
+        displayName: 'Ananya Rao',
+        email: 'ananya@demo-studio.example',
+        role: 'admin',
+        status: 'active',
+        isSampleSeat: true,
+      },
+      {
+        id: demoMemberId,
+        workspaceId,
+        clerkUserId: null,
+        displayName: 'Kabir Sen',
+        email: 'kabir@demo-studio.example',
+        role: 'member',
+        status: 'active',
+        isSampleSeat: true,
+      },
+    ]);
 
     const now = new Date();
     const minutesAgo = (m: number) => new Date(now.getTime() - m * 60 * 1000);
@@ -253,6 +294,7 @@ export async function seedDemoWorkspaceProjects(
         briefItemId: p1Items[2].id,
         title: 'Confirm realistic launch date & MVP scope before quoting',
         status: 'blocked_waiting_on_client',
+        assigneeMemberId: demoOwnerMemberId,
         estimatedHours: 1,
         dueDate: daysFromNow(1),
         position: 1,
@@ -484,6 +526,8 @@ export async function seedDemoWorkspaceProjects(
         roundNumber: 1,
         introMessage: p2Intro,
       }),
+      activatedAt: hoursAgo(53),
+      createdAt: hoursAgo(53),
       expiresAt: daysFromNow(7),
     });
 
@@ -592,6 +636,7 @@ export async function seedDemoWorkspaceProjects(
       estimatedHoursMin: 14,
       estimatedHoursMax: 16,
       isCommitted: true,
+      leadMemberId: demoAdminMemberId,
       currentVersion: 2,
       lastAnalyzedAt: now,
     });
@@ -753,6 +798,7 @@ export async function seedDemoWorkspaceProjects(
         briefItemId: p3Items[0].id,
         title: 'Run baseline Lighthouse & Web Vitals trace on staging',
         status: 'done',
+        assigneeMemberId: demoOwnerMemberId,
         estimatedHours: 3,
         dueDate: daysFromNow(1),
         position: 1,
@@ -765,6 +811,7 @@ export async function seedDemoWorkspaceProjects(
         title: 'Eliminate render-blocking scripts & optimize hero LCP image',
         status: 'ready_to_start',
         priority: 'urgent',
+        assigneeMemberId: demoAdminMemberId,
         estimatedHours: 6,
         dueDate: daysFromNow(4),
         notes: 'Baseline LCP is 4.2s on mobile 4G. Preload hero media and defer third-party Shopify chat widgets until interaction.',
@@ -783,6 +830,7 @@ export async function seedDemoWorkspaceProjects(
         title: 'Profile checkout extension bundle & ship before/after report',
         status: 'ready_to_start',
         priority: 'high',
+        assigneeMemberId: demoMemberId,
         estimatedHours: 5,
         dueDate: daysFromNow(6),
         notes: 'Bundle size trace + summary deck to attach when handing off before Jan 12 promo.',
@@ -1013,7 +1061,7 @@ export async function seedDemoWorkspaceProjects(
         eventType: 'link_generated',
         title: 'Sent clarification questions to Elena Vance',
         detail: '4 questions awaiting reply for SaaS Landing + Waitlist Funnel',
-        createdAt: hoursAgo(3),
+        createdAt: hoursAgo(53),
       },
       {
         id: newId(),

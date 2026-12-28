@@ -75,10 +75,10 @@ export const PLAN_CATALOG: readonly PlanDefinition[] = [
     description:
       'Built for small dev teams and multi-seat agencies balancing shared capacity.',
     features: [
-      { label: 'Multi-seat agency workspaces & roles', upcoming: true },
-      { label: 'Team workload & capacity delegation', upcoming: true },
-      { label: 'In-app agreement editor & client e-sign', upcoming: true },
-      { label: 'Pasted-reply diffs & 48h auto follow-ups', upcoming: true },
+      { label: 'Multi-seat agency workspaces & roles' },
+      { label: 'Team workload & capacity delegation' },
+      { label: 'In-app agreement editor & client e-sign' },
+      { label: 'Pasted-reply diffs & 48h auto follow-ups' },
     ],
     ctaLabel: 'Choose Studio',
   },

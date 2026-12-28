@@ -16,6 +16,7 @@ import {
   Plus,
   Search,
   StickyNote,
+  UserCheck,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
@@ -23,6 +24,7 @@ import { NewTaskModal } from '@/components/tasks/NewTaskModal';
 import { NotesWorkspace } from '@/components/tasks/NotesWorkspace';
 import { TaskDetailDrawer } from '@/components/tasks/TaskDetailDrawer';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import type { SerializedTeamMember } from '@/lib/team/members';
 import type {
   NoteCategory,
   TaskPriority,
@@ -36,6 +38,7 @@ interface TasksWorkspaceProps {
   initialTasks: WorkspaceTaskRow[];
   initialNotes: WorkspaceNoteRow[];
   projects: TaskProjectOption[];
+  teamMembers?: SerializedTeamMember[];
   weeklyCapacityHours: number;
   committedHours: number;
   renderedAtIso: string;
@@ -128,6 +131,7 @@ export function TasksWorkspace({
   initialTasks,
   initialNotes,
   projects,
+  teamMembers = [],
   weeklyCapacityHours,
   committedHours,
   renderedAtIso,
@@ -139,6 +143,7 @@ export function TasksWorkspace({
   const [searchQuery, setSearchQuery] = useState('');
   const [projectFilter, setProjectFilter] = useState<string>('all');
   const [priorityFilter, setPriorityFilter] = useState<string>('all');
+  const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
   const [showCompleted, setShowCompleted] = useState(true);
 
   const [collapsedGroups, setCollapsedGroups] = useState<
@@ -175,6 +180,11 @@ export function TasksWorkspace({
     [projects],
   );
 
+  const memberById = useMemo(
+    () => new Map(teamMembers.map((m) => [m.id, m])),
+    [teamMembers],
+  );
+
   const filteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tasksList
@@ -190,6 +200,16 @@ export function TasksWorkspace({
         if (priorityFilter !== 'all' && t.priority !== priorityFilter) {
           return false;
         }
+        if (assigneeFilter === 'unassigned' && t.assigneeMemberId !== null) {
+          return false;
+        }
+        if (
+          assigneeFilter !== 'all' &&
+          assigneeFilter !== 'unassigned' &&
+          t.assigneeMemberId !== assigneeFilter
+        ) {
+          return false;
+        }
         if (q) {
           const hay =
             `${t.title} ${t.projectTitle} ${t.notes}`.toLowerCase();
@@ -202,7 +222,7 @@ export function TasksWorkspace({
         if (pDiff !== 0) return pDiff;
         return a.position - b.position;
       });
-  }, [tasksList, searchQuery, projectFilter, priorityFilter]);
+  }, [tasksList, searchQuery, projectFilter, priorityFilter, assigneeFilter]);
 
   const groupedTasks = useMemo(() => {
     const map: Record<TaskStatus, WorkspaceTaskRow[]> = {
@@ -235,6 +255,7 @@ export function TasksWorkspace({
   async function handleCreateTask(input: {
     title: string;
     projectId: string | null;
+    assigneeMemberId?: string | null;
     status: TaskStatus;
     priority: TaskPriority;
     estimatedHours: number;
@@ -268,6 +289,10 @@ export function TasksWorkspace({
         projectId:
           projectFilter !== 'all' && projectFilter !== 'personal'
             ? projectFilter
+            : null,
+        assigneeMemberId:
+          assigneeFilter !== 'all' && assigneeFilter !== 'unassigned'
+            ? assigneeFilter
             : null,
         status,
         priority: 'normal',
@@ -328,6 +353,14 @@ export function TasksWorkspace({
                     ? payload.projectId
                     : null,
                 projectTitle: nextProjectTitle,
+              }
+            : {}),
+          ...(payload.assigneeMemberId !== undefined
+            ? {
+                assigneeMemberId:
+                  typeof payload.assigneeMemberId === 'string'
+                    ? payload.assigneeMemberId
+                    : null,
               }
             : {}),
           ...(typeof payload.notes === 'string' ? { notes: payload.notes } : {}),
@@ -675,6 +708,23 @@ export function TasksWorkspace({
               <option value="low">Low</option>
             </select>
 
+            {teamMembers.length > 0 && (
+              <select
+                value={assigneeFilter}
+                aria-label="Filter tasks by assignee"
+                onChange={(e) => setAssigneeFilter(e.target.value)}
+                className="min-h-10 max-w-[180px] rounded-xl border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3.5 text-[13px] text-[var(--t-text-strong)]"
+              >
+                <option value="all">All Assignees</option>
+                <option value="unassigned">Unassigned</option>
+                {teamMembers.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.displayName}
+                  </option>
+                ))}
+              </select>
+            )}
+
             {view === 'list' && (
               <button
                 type="button"
@@ -797,6 +847,9 @@ export function TasksWorkspace({
                           const projInfo = task.projectId
                             ? projectById.get(task.projectId)
                             : undefined;
+                          const assignee = task.assigneeMemberId
+                            ? memberById.get(task.assigneeMemberId)
+                            : undefined;
 
                           return (
                             <li
@@ -860,8 +913,22 @@ export function TasksWorkspace({
                                     {task.title}
                                   </button>
 
-                                  {(checkTotal > 0 || task.notes.trim()) && (
+                                  {(checkTotal > 0 ||
+                                    task.notes.trim() ||
+                                    assignee) && (
                                     <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[12px] text-[var(--t-text-muted)]">
+                                      {assignee && (
+                                        <span className="inline-flex items-center gap-1 rounded-md border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--t-text-secondary)]">
+                                          <UserCheck
+                                            className="h-3 w-3 text-[var(--t-accent)]"
+                                            strokeWidth={1.5}
+                                            aria-hidden="true"
+                                          />
+                                          <span className="max-w-[140px] truncate">
+                                            {assignee.displayName}
+                                          </span>
+                                        </span>
+                                      )}
                                       {checkTotal > 0 && (
                                         <span className="home-font-mono inline-flex items-center gap-1 tabular-nums">
                                           <CheckSquare
@@ -1109,6 +1176,9 @@ export function TasksWorkspace({
                               ? Math.round((checkDone / checkTotal) * 100)
                               : 0;
                           const isDone = task.status === 'done';
+                          const assignee = task.assigneeMemberId
+                            ? memberById.get(task.assigneeMemberId)
+                            : undefined;
 
                           return (
                             <article
@@ -1198,9 +1268,23 @@ export function TasksWorkspace({
                               )}
 
                               <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--t-hairline)] pt-3 text-[12px] text-[var(--t-text-muted)]">
-                                <span className="max-w-[160px] truncate font-medium text-[var(--t-text-strong)]">
-                                  {task.projectTitle}
-                                </span>
+                                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                  <span className="max-w-[140px] truncate font-medium text-[var(--t-text-strong)]">
+                                    {task.projectTitle}
+                                  </span>
+                                  {assignee && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--t-text-secondary)]">
+                                      <UserCheck
+                                        className="h-3 w-3 text-[var(--t-accent)]"
+                                        strokeWidth={1.5}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="max-w-[90px] truncate">
+                                        {assignee.displayName}
+                                      </span>
+                                    </span>
+                                  )}
+                                </div>
 
                                 <div className="home-font-mono flex items-center gap-2 tabular-nums">
                                   {task.dueDateIso && (
@@ -1254,6 +1338,7 @@ export function TasksWorkspace({
           key={activeTask.id}
           task={activeTask}
           projects={projects}
+          teamMembers={teamMembers}
           onClose={() => setActiveTaskId(null)}
           onPatchTask={handlePatchTask}
           onDeleteTask={handleDeleteTask}
@@ -1267,6 +1352,7 @@ export function TasksWorkspace({
           open
           defaultStatus={newTaskDefaultStatus}
           projects={projects}
+          teamMembers={teamMembers}
           onClose={() => setNewTaskOpen(false)}
           onCreate={handleCreateTask}
         />

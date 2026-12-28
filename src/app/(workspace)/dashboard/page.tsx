@@ -21,12 +21,14 @@ import {
   projects,
   tasks,
 } from '@/db/schema';
+import { decryptProjectRow } from '@/lib/security/project-crypto';
 import {
   decryptBriefItemRow,
   decryptClarificationLinkRow,
   decryptClarificationQuestionRow,
-  decryptProjectRow,
 } from '@/lib/security/project-crypto';
+import { buildOverdueDashboardAlerts } from '@/lib/clarification/stale-links';
+import { loadActiveTeamMembers } from '@/lib/team/members';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -69,6 +71,7 @@ async function DashboardContent() {
   let rawItems;
   let rawLinks;
   let rawLinkQuestions;
+  let teamMembers;
   try {
     [
       rawProjects,
@@ -77,6 +80,7 @@ async function DashboardContent() {
       rawItems,
       rawLinks,
       rawLinkQuestions,
+      teamMembers,
     ] = await Promise.all([
       db
         .select()
@@ -111,6 +115,7 @@ async function DashboardContent() {
         .from(clarificationQuestions)
         .where(inArray(clarificationQuestions.linkId, workspaceLinkIdSubquery))
         .orderBy(asc(clarificationQuestions.priorityOrder)),
+      loadActiveTeamMembers(ctx.workspace.id, { preferReadHttp: true }),
     ]);
   } catch (error) {
     console.error('Dashboard database query failed:', error);
@@ -206,27 +211,59 @@ async function DashboardContent() {
       };
     });
 
-  const activities: DashboardActivityItem[] =
-    recentEvents.length > 0
-      ? recentEvents.map((e) => ({
-          id: e.id,
-          projectId: e.projectId,
-          eventType: e.eventType,
-          title: sanitizeActivityText(e.title),
-          detail: e.detail ? sanitizeActivityText(e.detail) : null,
-          createdAtIso: e.createdAt.toISOString(),
-        }))
-      : workspaceProjects.slice(0, 5).map((p) => ({
-          id: `activity-${p.id}`,
-          projectId: p.id,
-          eventType:
-            p.triageStatus === 'needs_reply' ? 'gaps_flagged' : 'project_created',
-          title: `${p.title} (${p.clientName})`,
-          detail: null,
-          createdAtIso: p.updatedAt.toISOString(),
-        }));
+  const renderedAtDate = new Date();
+  const renderedAtIso = renderedAtDate.toISOString();
 
-  const renderedAtIso = new Date().toISOString();
+  const overdueAlerts = buildOverdueDashboardAlerts(
+    links,
+    projectById,
+    renderedAtDate.getTime(),
+  );
+  const overdueProjectIds = new Set(
+    overdueAlerts
+      .map((a) => a.projectId)
+      .filter((id): id is string => Boolean(id)),
+  );
+
+  const regularActivities: DashboardActivityItem[] =
+    recentEvents.length > 0
+      ? recentEvents
+          .filter(
+            (e) =>
+              e.eventType !== 'link_overdue' &&
+              !(
+                e.eventType === 'link_generated' &&
+                e.projectId &&
+                overdueProjectIds.has(e.projectId)
+              ),
+          )
+          .map((e) => ({
+            id: e.id,
+            projectId: e.projectId,
+            eventType: e.eventType,
+            title: sanitizeActivityText(e.title),
+            detail: e.detail ? sanitizeActivityText(e.detail) : null,
+            createdAtIso: e.createdAt.toISOString(),
+          }))
+      : workspaceProjects
+          .filter((p) => !overdueProjectIds.has(p.id))
+          .slice(0, 5)
+          .map((p) => ({
+            id: `activity-${p.id}`,
+            projectId: p.id,
+            eventType:
+              p.triageStatus === 'needs_reply'
+                ? 'gaps_flagged'
+                : 'project_created',
+            title: `${p.title} (${p.clientName})`,
+            detail: null,
+            createdAtIso: p.updatedAt.toISOString(),
+          }));
+
+  const activities: DashboardActivityItem[] = [
+    ...overdueAlerts,
+    ...regularActivities,
+  ];
 
   return (
     <>
@@ -255,6 +292,11 @@ async function DashboardContent() {
         tasks={taskItems}
         clientReplies={clientReplies}
         renderedAtIso={renderedAtIso}
+        currentRole={ctx.role}
+        currentMemberId={ctx.memberId}
+        availableWorkspaces={ctx.availableWorkspaces}
+        teamMembers={teamMembers}
+        isDemo={ctx.mode === 'demo'}
       />
     </>
   );

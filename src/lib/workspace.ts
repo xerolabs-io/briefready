@@ -7,10 +7,26 @@ import {
   isDatabaseConfigured,
   toSerializableDatabaseError,
 } from '@/db';
-import { workspaces, type Workspace } from '@/db/schema';
+import {
+  workspaceMembers,
+  workspaces,
+  type Workspace,
+  type WorkspaceRole,
+} from '@/db/schema';
+import {
+  ACTIVE_WORKSPACE_COOKIE_NAME,
+  verifyActiveWorkspaceCookieValue,
+} from '@/lib/active-workspace-cookie';
 import { hasClerkServerConfig } from '@/lib/clerk-config';
 import { DEMO_COOKIE_NAME, verifyDemoCookieValue } from '@/lib/demo-cookie';
 import { newId } from '@/lib/ids';
+import { normalizeWorkspaceRole } from '@/lib/team/rbac';
+
+export interface WorkspaceMembershipOption {
+  id: string;
+  displayName: string;
+  role: WorkspaceRole;
+}
 
 export interface WorkspaceContext {
   workspace: Workspace;
@@ -19,6 +35,9 @@ export interface WorkspaceContext {
   sessionId: string;
   actorScope: string;
   sessionCreatedAtMs: number | null;
+  role: WorkspaceRole;
+  memberId: string | null;
+  availableWorkspaces: WorkspaceMembershipOption[];
 }
 
 /**
@@ -39,9 +58,92 @@ export async function resolveClerkSessionCreatedAtMs(
   }
 }
 
+async function ensurePersonalOwnerSeat(
+  workspace: Workspace,
+  userId: string,
+): Promise<string> {
+  const db = getReadDb();
+  const [existingMember] = await db
+    .select({ id: workspaceMembers.id, role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspace.id),
+        eq(workspaceMembers.clerkUserId, userId),
+      ),
+    )
+    .limit(1);
+
+  if (existingMember) {
+    return existingMember.id;
+  }
+
+  const newMemberId = newId();
+  const [inserted] = await db
+    .insert(workspaceMembers)
+    .values({
+      id: newMemberId,
+      workspaceId: workspace.id,
+      clerkUserId: userId,
+      displayName: workspace.displayName,
+      email: workspace.email,
+      role: 'owner',
+      status: 'active',
+      isSampleSeat: false,
+    })
+    .onConflictDoNothing()
+    .returning({ id: workspaceMembers.id });
+
+  if (inserted) return inserted.id;
+
+  const [retried] = await db
+    .select({ id: workspaceMembers.id })
+    .from(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspace.id),
+        eq(workspaceMembers.clerkUserId, userId),
+      ),
+    )
+    .limit(1);
+
+  return retried?.id ?? newMemberId;
+}
+
+async function ensureDemoOwnerSeat(demoWorkspace: Workspace): Promise<string> {
+  const db = getReadDb();
+  const [existingOwner] = await db
+    .select({ id: workspaceMembers.id })
+    .from(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, demoWorkspace.id),
+        eq(workspaceMembers.role, 'owner'),
+        eq(workspaceMembers.status, 'active'),
+      ),
+    )
+    .limit(1);
+
+  if (existingOwner) return existingOwner.id;
+
+  const ownerId = newId();
+  await db.insert(workspaceMembers).values({
+    id: ownerId,
+    workspaceId: demoWorkspace.id,
+    clerkUserId: null,
+    displayName: 'You · Agency Lead',
+    email: 'owner@demo.briefready.app',
+    role: 'owner',
+    status: 'active',
+    isSampleSeat: false,
+  });
+  return ownerId;
+}
+
 /**
  * Resolves the active workspace for Server Components and API Route Handlers.
- * - Priority 1: Signed-in Clerk user (auto-provisioned JIT in Neon on first request).
+ * - Priority 1: Signed-in Clerk user (auto-provisioned JIT in Neon on first request,
+ *   honoring signed `briefready_active_ws` cookie when user belongs to multiple workspaces).
  * - Priority 2: Valid HMAC-signed Judge Demo cookie mapped to an isolated demo workspace.
  */
 export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
@@ -62,64 +164,119 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
       const actorScope = `clerk:${userId}`;
 
       try {
-        const [existing] = await db
+        let [personalWorkspace] = await db
           .select()
           .from(workspaces)
           .where(eq(workspaces.clerkUserId, userId))
           .limit(1);
 
-        if (existing) {
-          return {
-            workspace: existing,
-            mode: 'clerk',
-            userId,
-            sessionId: resolvedSessionId,
-            actorScope,
-            sessionCreatedAtMs: null,
-          };
-        }
+        if (!personalWorkspace) {
+          const clerkProfile = await currentUser();
+          const email =
+            clerkProfile?.primaryEmailAddress?.emailAddress ??
+            clerkProfile?.emailAddresses[0]?.emailAddress ??
+            null;
+          const displayName =
+            [clerkProfile?.firstName, clerkProfile?.lastName]
+              .filter(Boolean)
+              .join(' ')
+              .trim() ||
+            clerkProfile?.username ||
+            email?.split('@')[0] ||
+            'Freelancer';
 
-        const clerkProfile = await currentUser();
-        const email =
-          clerkProfile?.primaryEmailAddress?.emailAddress ??
-          clerkProfile?.emailAddresses[0]?.emailAddress ??
-          null;
-        const displayName =
-          [clerkProfile?.firstName, clerkProfile?.lastName]
-            .filter(Boolean)
-            .join(' ')
-            .trim() ||
-          clerkProfile?.username ||
-          email?.split('@')[0] ||
-          'Freelancer';
-
-        const [created] = await db
-          .insert(workspaces)
-          .values({
-            id: newId(),
-            clerkUserId: userId,
-            isDemo: false,
-            email,
-            displayName,
-            weeklyCapacityHours: 40,
-          })
-          .onConflictDoUpdate({
-            target: workspaces.clerkUserId,
-            set: {
+          const [created] = await db
+            .insert(workspaces)
+            .values({
+              id: newId(),
+              clerkUserId: userId,
+              isDemo: false,
               email,
               displayName,
-              updatedAt: new Date(),
-            },
+              weeklyCapacityHours: 40,
+            })
+            .onConflictDoUpdate({
+              target: workspaces.clerkUserId,
+              set: {
+                email,
+                displayName,
+                updatedAt: new Date(),
+              },
+            })
+            .returning();
+
+          personalWorkspace = created;
+        }
+
+        const personalOwnerMemberId = await ensurePersonalOwnerSeat(
+          personalWorkspace,
+          userId,
+        );
+
+        const memberships = await db
+          .select({
+            memberId: workspaceMembers.id,
+            role: workspaceMembers.role,
+            workspace: workspaces,
           })
-          .returning();
+          .from(workspaceMembers)
+          .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+          .where(
+            and(
+              eq(workspaceMembers.clerkUserId, userId),
+              eq(workspaceMembers.status, 'active'),
+            ),
+          );
+
+        const cookieStore = await cookies();
+        const rawActiveWsCookie = cookieStore.get(
+          ACTIVE_WORKSPACE_COOKIE_NAME,
+        )?.value;
+        const verifiedActiveWs = await verifyActiveWorkspaceCookieValue(
+          rawActiveWsCookie,
+          userId,
+        );
+
+        const matchedMembership = verifiedActiveWs
+          ? memberships.find(
+              (m) => m.workspace.id === verifiedActiveWs.workspaceId,
+            )
+          : undefined;
+
+        const personalMembership = memberships.find(
+          (m) => m.workspace.id === personalWorkspace.id,
+        );
+
+        const selected = matchedMembership ?? personalMembership;
+        const activeWorkspace = selected?.workspace ?? personalWorkspace;
+        const activeRole = normalizeWorkspaceRole(selected?.role ?? 'owner');
+        const activeMemberId = selected?.memberId ?? personalOwnerMemberId;
+
+        const availableWorkspaces: WorkspaceMembershipOption[] =
+          memberships.length > 0
+            ? memberships.map((m) => ({
+                id: m.workspace.id,
+                displayName: m.workspace.displayName,
+                role: normalizeWorkspaceRole(m.role),
+              }))
+            : [
+                {
+                  id: personalWorkspace.id,
+                  displayName: personalWorkspace.displayName,
+                  role: 'owner',
+                },
+              ];
 
         return {
-          workspace: created,
+          workspace: activeWorkspace,
           mode: 'clerk',
           userId,
           sessionId: resolvedSessionId,
           actorScope,
           sessionCreatedAtMs: null,
+          role: activeRole,
+          memberId: activeMemberId,
+          availableWorkspaces,
         };
       } catch (error) {
         console.error('Failed to resolve Clerk workspace in PostgreSQL:', error);
@@ -158,6 +315,8 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
     return null;
   }
 
+  const demoOwnerId = await ensureDemoOwnerSeat(demoWorkspace);
+
   return {
     workspace: demoWorkspace,
     mode: 'demo',
@@ -165,5 +324,14 @@ export async function getWorkspaceContext(): Promise<WorkspaceContext | null> {
     sessionId: verifiedDemo.demoSessionId,
     actorScope: `demo:${verifiedDemo.demoSessionId}`,
     sessionCreatedAtMs: demoWorkspace.createdAt.getTime(),
+    role: 'owner',
+    memberId: demoOwnerId,
+    availableWorkspaces: [
+      {
+        id: demoWorkspace.id,
+        displayName: demoWorkspace.displayName,
+        role: 'owner',
+      },
+    ],
   };
 }
