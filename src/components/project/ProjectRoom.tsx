@@ -13,7 +13,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
 import {
@@ -102,8 +102,15 @@ export function ProjectRoom({
   currentRole = 'owner',
 }: ProjectRoomProps) {
   const router = useRouter();
-
-  const [activeTab, setActiveTab] = useState<ProjectTabId>('chat');
+  const searchParams = useSearchParams();
+  const requestedTabParam = searchParams.get('tab');
+  const urlTab: ProjectTabId =
+    requestedTabParam === 'brief' || requestedTabParam === 'questions'
+      ? requestedTabParam
+      : 'chat';
+  const [tabOverride, setTabOverride] = useState<ProjectTabId | null>(null);
+  const activeTab = tabOverride ?? urlTab;
+  const setActiveTab = setTabOverride;
   const [project, setProject] = useState(initialProject);
   const [items, setItems] = useState(initialItems);
   const [links, setLinks] = useState(initialLinks);

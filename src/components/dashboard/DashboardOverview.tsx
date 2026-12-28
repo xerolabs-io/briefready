@@ -6,6 +6,7 @@ import {
   Briefcase,
   Check,
   Clock,
+  Compass,
   FolderKanban,
   ListChecks,
   Loader2,
@@ -18,6 +19,10 @@ import {
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { AgencyCapacityBalancer } from '@/components/dashboard/AgencyCapacityBalancer';
+import {
+  DemoQuickTourBar,
+  useDemoTourVisibility,
+} from '@/components/dashboard/DemoQuickTourBar';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
 import { TeamSeatsModal } from '@/components/dashboard/TeamSeatsModal';
 import { buildFollowUpReminderMessage } from '@/lib/clarification/overdue-utils';
@@ -251,6 +256,26 @@ export function DashboardOverview({
     () => computeAgencyCapacity(membersList, projects, taskItems),
     [membersList, projects, taskItems],
   );
+  const demoTour = useDemoTourVisibility(isDemo);
+  const waitingReplyProject = useMemo(
+    () =>
+      activeProjects.find((p) => p.activeLinkToken !== null) ??
+      activeProjects.find((p) => p.triageStatus === 'needs_reply') ??
+      activeProjects[0] ??
+      null,
+    [activeProjects],
+  );
+  const readyContractProject = useMemo(
+    () =>
+      activeProjects.find(
+        (p) =>
+          p.triageStatus === 'ready_to_build' ||
+          p.triageStatus === 'in_progress',
+      ) ??
+      activeProjects[0] ??
+      null,
+    [activeProjects],
+  );
   const newestActivityIso = useMemo(() => {
     if (activities.length === 0) return null;
     return activities.reduce(
@@ -376,6 +401,14 @@ export function DashboardOverview({
 
   return (
     <div className="home-enter space-y-6">
+      <DemoQuickTourBar
+        visible={demoTour.visible}
+        onDismiss={demoTour.dismiss}
+        onOpenNewProject={() => setModalOpen(true)}
+        waitingReplyProjectId={waitingReplyProject?.id ?? null}
+        readyContractProjectId={readyContractProject?.id ?? null}
+      />
+
       {/* 1. Workspace Overview Hero + 4-Card KPI Strip */}
       <section className="flex flex-col gap-6 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-8">
         <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-start">
@@ -388,6 +421,17 @@ export function DashboardOverview({
                 />
                 <span>Last activity {lastActivityLabel}</span>
               </span>
+
+              {demoTour.isDismissed && (
+                <button
+                  type="button"
+                  onClick={demoTour.reopen}
+                  className="home-font-mono inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[12px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-accent)] hover:text-[var(--t-text-strong)]"
+                >
+                  <Compass className="h-3.5 w-3.5 text-[var(--t-accent)]" aria-hidden="true" />
+                  <span>Demo Tour</span>
+                </button>
+              )}
 
               {availableWorkspaces.length > 1 && (
                 <button

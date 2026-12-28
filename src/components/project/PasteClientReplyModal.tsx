@@ -172,17 +172,32 @@ function PasteClientReplyInner({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                setReplyText(
-                  'Confirmed launch deadline is Feb 20, 2027 and approved fixed budget is $2,400. We already have Figma wireframes and final brand copy ready to share.',
-                )
-              }
-              className="home-font-mono cursor-pointer rounded-full border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[11px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-accent)] hover:text-[var(--t-text-strong)]"
-            >
-              Sample Follow-up
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setChannel('email');
+                  setReplyText(
+                    'Confirmed launch deadline is Feb 20, 2027 and approved fixed budget is $2,400. We already have Figma wireframes and final brand copy ready to share.',
+                  );
+                }}
+                className="home-font-mono cursor-pointer rounded-full border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[11px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-accent)] hover:text-[var(--t-text-strong)]"
+              >
+                Sample Full Reply
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setChannel('whatsapp');
+                  setReplyText(
+                    'Hey! Launch deadline is confirmed for March 5, 2027. Still checking internally on the final budget cap and Figma brand kit—will update shortly.',
+                  );
+                }}
+                className="home-font-mono cursor-pointer rounded-full border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1 text-[11px] font-medium text-[var(--t-text-secondary)] transition-colors hover:border-[var(--t-accent)] hover:text-[var(--t-text-strong)]"
+              >
+                Sample Partial WhatsApp
+              </button>
+            </div>
           </div>
 
           {targetLink && (
