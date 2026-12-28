@@ -34,32 +34,44 @@ async function hasValidDemoCookie(req: NextRequest): Promise<boolean> {
   return Boolean(verified);
 }
 
-const clerkProxy = clerkMiddleware(async (auth, req) => {
-  if (req.nextUrl.pathname === '/') {
+const shouldEnableClerkProxy =
+  Boolean(
+    process.env.NEXT_PUBLIC_CLERK_PROXY_URL?.trim() ||
+      process.env.CLERK_PROXY_URL?.trim(),
+  ) ||
+  (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '').startsWith('pk_live_');
+
+const clerkProxy = clerkMiddleware(
+  async (auth, req) => {
+    if (req.nextUrl.pathname === '/') {
+      const { userId } = await auth();
+      if (userId || (await hasValidDemoCookie(req))) {
+        return NextResponse.redirect(new URL('/dashboard', req.url));
+      }
+      return NextResponse.next();
+    }
+
+    if (!isProtectedPage(req) && !isProtectedApi(req)) {
+      return NextResponse.next();
+    }
+
     const { userId } = await auth();
     if (userId || (await hasValidDemoCookie(req))) {
-      return NextResponse.redirect(new URL('/dashboard', req.url));
+      return NextResponse.next();
     }
-    return NextResponse.next();
-  }
 
-  if (!isProtectedPage(req) && !isProtectedApi(req)) {
-    return NextResponse.next();
-  }
+    if (isProtectedApi(req)) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
 
-  const { userId } = await auth();
-  if (userId || (await hasValidDemoCookie(req))) {
-    return NextResponse.next();
-  }
-
-  if (isProtectedApi(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const signInUrl = new URL('/sign-in', req.url);
-  signInUrl.searchParams.set('redirect_url', req.nextUrl.pathname);
-  return NextResponse.redirect(signInUrl);
-});
+    const signInUrl = new URL('/sign-in', req.url);
+    signInUrl.searchParams.set('redirect_url', req.nextUrl.pathname);
+    return NextResponse.redirect(signInUrl);
+  },
+  shouldEnableClerkProxy
+    ? { frontendApiProxy: { enabled: true } }
+    : undefined,
+);
 
 export async function proxy(req: NextRequest, event: NextFetchEvent) {
   if (hasClerkServerConfig()) {
@@ -91,6 +103,6 @@ export const config = {
   matcher: [
     '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
     '/(api|trpc)(.*)',
-    '/__clerk(.*)',
+    '/__clerk/:path*',
   ],
 };
