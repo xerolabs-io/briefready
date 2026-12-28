@@ -95,6 +95,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   const clerkEnabled = hasClerkPublicConfig();
+  const clerkProxyUrl =
+    process.env.NEXT_PUBLIC_CLERK_PROXY_URL?.trim() ||
+    process.env.CLERK_PROXY_URL?.trim() ||
+    undefined;
 
   return (
     <html
@@ -112,7 +116,9 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       </head>
       <body className="min-h-screen font-sans antialiased">
         {clerkEnabled ? (
-          <ClerkThemeProvider>{children}</ClerkThemeProvider>
+          <ClerkThemeProvider proxyUrl={clerkProxyUrl}>
+            {children}
+          </ClerkThemeProvider>
         ) : (
           children
         )}
