@@ -1,9 +1,10 @@
 import { auth } from '@clerk/nextjs/server';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import { cookies } from 'next/headers';
 import { Suspense } from 'react';
 import {
   SiteHeaderClient,
+  SiteHeaderFallback,
   type NavActiveRoute,
 } from '@/components/SiteHeaderClient';
 import { hasClerkServerConfig } from '@/lib/clerk-config';
@@ -12,13 +13,16 @@ import { DEMO_COOKIE_NAME, verifyDemoCookieValue } from '@/lib/demo-cookie';
 interface SiteHeaderProps {
   clerkEnabled: boolean;
   activeRoute?: NavActiveRoute;
+  defaultSignedIn?: boolean;
 }
 
 async function ResolvedSiteHeader({
   clerkEnabled,
   activeRoute,
 }: SiteHeaderProps) {
-  await io();
+  'use cache: private';
+  cacheLife({ stale: 60, revalidate: 120 });
+
   let clerkSignedIn = false;
   if (clerkEnabled && hasClerkServerConfig()) {
     const { userId } = await auth();
@@ -39,8 +43,13 @@ async function ResolvedSiteHeader({
   );
 }
 
-export function SiteHeader({ clerkEnabled, activeRoute }: SiteHeaderProps) {
+export function SiteHeader({
+  clerkEnabled,
+  activeRoute,
+  defaultSignedIn = false,
+}: SiteHeaderProps) {
   const initialFallbackSignedIn =
+    defaultSignedIn ||
     activeRoute === 'dashboard' ||
     activeRoute === 'projects' ||
     activeRoute === 'tasks';
@@ -48,11 +57,9 @@ export function SiteHeader({ clerkEnabled, activeRoute }: SiteHeaderProps) {
   return (
     <Suspense
       fallback={
-        <SiteHeaderClient
+        <SiteHeaderFallback
           activeRoute={activeRoute}
-          clerkEnabled={false}
-          initialClerkSignedIn={false}
-          isDemoSignedIn={initialFallbackSignedIn}
+          defaultSignedIn={initialFallbackSignedIn}
         />
       }
     >

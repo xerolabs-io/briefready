@@ -1,11 +1,9 @@
 import type { Metadata } from 'next';
 import { asc, desc, eq, inArray } from 'drizzle-orm';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { DemoBannerActions } from '@/components/DemoBannerActions';
-import { SiteFooter } from '@/components/SiteFooter';
-import { SiteHeader } from '@/components/SiteHeader';
 import {
   DashboardOverview,
   type DashboardActivityItem,
@@ -13,6 +11,7 @@ import {
   type DashboardProjectSummary,
   type DashboardTaskItem,
 } from '@/components/dashboard/DashboardOverview';
+import { DashboardSkeleton } from '@/components/skeletons/PageSkeletons';
 import { getReadDb, toSerializableDatabaseError } from '@/db';
 import {
   activityEvents,
@@ -22,7 +21,6 @@ import {
   projects,
   tasks,
 } from '@/db/schema';
-import { hasClerkPublicConfig } from '@/lib/clerk-config';
 import {
   decryptBriefItemRow,
   decryptClarificationLinkRow,
@@ -46,13 +44,24 @@ function sanitizeActivityText(text: string): string {
 }
 
 async function DashboardContent() {
-  await io();
+  'use cache: private';
+  cacheLife({ stale: 45, revalidate: 60 });
+
   const ctx = await getWorkspaceContext();
   if (!ctx) {
     redirect('/sign-in');
   }
 
   const db = getReadDb();
+  const workspaceProjectIdSubquery = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.workspaceId, ctx.workspace.id));
+  const workspaceLinkIdSubquery = db
+    .select({ id: clarificationLinks.id })
+    .from(clarificationLinks)
+    .innerJoin(projects, eq(clarificationLinks.projectId, projects.id))
+    .where(eq(projects.workspaceId, ctx.workspace.id));
 
   let rawProjects;
   let workspaceTasks;
@@ -61,7 +70,14 @@ async function DashboardContent() {
   let rawLinks;
   let rawLinkQuestions;
   try {
-    [rawProjects, workspaceTasks, recentEvents] = await Promise.all([
+    [
+      rawProjects,
+      workspaceTasks,
+      recentEvents,
+      rawItems,
+      rawLinks,
+      rawLinkQuestions,
+    ] = await Promise.all([
       db
         .select()
         .from(projects)
@@ -78,35 +94,24 @@ async function DashboardContent() {
         .where(eq(activityEvents.workspaceId, ctx.workspace.id))
         .orderBy(desc(activityEvents.createdAt))
         .limit(100),
+      db
+        .select()
+        .from(briefItems)
+        .where(inArray(briefItems.projectId, workspaceProjectIdSubquery)),
+      db
+        .select()
+        .from(clarificationLinks)
+        .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery))
+        .orderBy(
+          desc(clarificationLinks.submittedAt),
+          desc(clarificationLinks.createdAt),
+        ),
+      db
+        .select()
+        .from(clarificationQuestions)
+        .where(inArray(clarificationQuestions.linkId, workspaceLinkIdSubquery))
+        .orderBy(asc(clarificationQuestions.priorityOrder)),
     ]);
-
-    const projectIdsForLinks = rawProjects.map((p) => p.id);
-
-    [rawItems, rawLinks] = projectIdsForLinks.length
-      ? await Promise.all([
-          db
-            .select()
-            .from(briefItems)
-            .where(inArray(briefItems.projectId, projectIdsForLinks)),
-          db
-            .select()
-            .from(clarificationLinks)
-            .where(inArray(clarificationLinks.projectId, projectIdsForLinks))
-            .orderBy(
-              desc(clarificationLinks.submittedAt),
-              desc(clarificationLinks.createdAt),
-            ),
-        ])
-      : [[], []];
-
-    const allLinkIds = rawLinks.map((l) => l.id);
-    rawLinkQuestions = allLinkIds.length
-      ? await db
-          .select()
-          .from(clarificationQuestions)
-          .where(inArray(clarificationQuestions.linkId, allLinkIds))
-          .orderBy(asc(clarificationQuestions.priorityOrder))
-      : [];
   } catch (error) {
     console.error('Dashboard database query failed:', error);
     throw toSerializableDatabaseError(error);
@@ -256,27 +261,9 @@ async function DashboardContent() {
 }
 
 export default function DashboardPage() {
-  const clerkEnabled = hasClerkPublicConfig();
-
   return (
-    <div className="dashboard-page-shell min-h-screen p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-5">
-        <SiteHeader clerkEnabled={clerkEnabled} activeRoute="dashboard" />
-        <main className="space-y-4 sm:space-y-5">
-          <Suspense
-            fallback={
-              <div className="flex min-h-64 items-center justify-center rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-8">
-                <p className="text-[14px] font-medium text-[var(--t-text-muted)]">
-                  Loading workspace&hellip;
-                </p>
-              </div>
-            }
-          >
-            <DashboardContent />
-          </Suspense>
-        </main>
-        <SiteFooter />
-      </div>
-    </div>
+    <Suspense fallback={<DashboardSkeleton />}>
+      <DashboardContent />
+    </Suspense>
   );
 }

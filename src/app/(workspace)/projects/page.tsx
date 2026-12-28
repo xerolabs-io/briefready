@@ -1,18 +1,16 @@
 import type { Metadata } from 'next';
 import { desc, eq, inArray } from 'drizzle-orm';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { DemoBannerActions } from '@/components/DemoBannerActions';
-import { SiteFooter } from '@/components/SiteFooter';
-import { SiteHeader } from '@/components/SiteHeader';
 import {
   ProjectsDirectory,
   type ProjectCardItem,
 } from '@/components/projects/ProjectsDirectory';
-import { getReadDb } from '@/db';
+import { ProjectsSkeleton } from '@/components/skeletons/PageSkeletons';
+import { getReadDb, toSerializableDatabaseError } from '@/db';
 import { briefItems, clarificationLinks, projects, tasks } from '@/db/schema';
-import { hasClerkPublicConfig } from '@/lib/clerk-config';
 import {
   decryptBriefItemRow,
   decryptClarificationLinkRow,
@@ -26,41 +24,50 @@ export const metadata: Metadata = {
 };
 
 async function ProjectsContent() {
-  await io();
+  'use cache: private';
+  cacheLife({ stale: 45, revalidate: 60 });
+
   const ctx = await getWorkspaceContext();
   if (!ctx) {
     redirect('/sign-in');
   }
 
   const db = getReadDb();
-
-  const rawProjects = await db
-    .select()
+  const workspaceProjectIdSubquery = db
+    .select({ id: projects.id })
     .from(projects)
-    .where(eq(projects.workspaceId, ctx.workspace.id))
-    .orderBy(desc(projects.updatedAt), desc(projects.priorityScore));
+    .where(eq(projects.workspaceId, ctx.workspace.id));
+
+  let rawProjects;
+  let rawItems;
+  let rawLinks;
+  let workspaceTasks;
+  try {
+    [rawProjects, rawItems, rawLinks, workspaceTasks] = await Promise.all([
+      db
+        .select()
+        .from(projects)
+        .where(eq(projects.workspaceId, ctx.workspace.id))
+        .orderBy(desc(projects.updatedAt), desc(projects.priorityScore)),
+      db
+        .select()
+        .from(briefItems)
+        .where(inArray(briefItems.projectId, workspaceProjectIdSubquery)),
+      db
+        .select()
+        .from(clarificationLinks)
+        .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery)),
+      db
+        .select()
+        .from(tasks)
+        .where(eq(tasks.workspaceId, ctx.workspace.id)),
+    ]);
+  } catch (error) {
+    console.error('Projects directory database query failed:', error);
+    throw toSerializableDatabaseError(error);
+  }
 
   const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
-
-  const projectIds = workspaceProjects.map((p) => p.id);
-
-  const [rawItems, rawLinks, workspaceTasks] = projectIds.length
-    ? await Promise.all([
-        db
-          .select()
-          .from(briefItems)
-          .where(inArray(briefItems.projectId, projectIds)),
-        db
-          .select()
-          .from(clarificationLinks)
-          .where(inArray(clarificationLinks.projectId, projectIds)),
-        db
-          .select()
-          .from(tasks)
-          .where(eq(tasks.workspaceId, ctx.workspace.id)),
-      ])
-    : [[], [], []];
-
   const items = rawItems.map((i) => decryptBriefItemRow(i));
   const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
 
@@ -120,29 +127,9 @@ async function ProjectsContent() {
 }
 
 export default function ProjectsIndexPage() {
-  const clerkEnabled = hasClerkPublicConfig();
-
   return (
-    <div className="projects-page-shell min-h-screen p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col justify-between gap-4 sm:gap-5">
-        <SiteHeader clerkEnabled={clerkEnabled} activeRoute="projects" />
-
-        <main className="flex-1 space-y-4 sm:space-y-5">
-          <Suspense
-            fallback={
-              <div className="flex min-h-64 items-center justify-center rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-8">
-                <p className="text-[14px] font-medium text-[var(--t-text-muted)]">
-                  Loading projects&hellip;
-                </p>
-              </div>
-            }
-          >
-            <ProjectsContent />
-          </Suspense>
-        </main>
-
-        <SiteFooter />
-      </div>
-    </div>
+    <Suspense fallback={<ProjectsSkeleton />}>
+      <ProjectsContent />
+    </Suspense>
   );
 }

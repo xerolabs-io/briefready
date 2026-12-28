@@ -1,25 +1,23 @@
 import { asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
+import { cacheLife } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { DemoBannerActions } from '@/components/DemoBannerActions';
-import { SiteFooter } from '@/components/SiteFooter';
-import { SiteHeader } from '@/components/SiteHeader';
 import { TasksWorkspace } from '@/components/tasks/TasksWorkspace';
+import { TasksSkeleton } from '@/components/skeletons/PageSkeletons';
 import type {
   TaskProjectOption,
   WorkspaceNoteRow,
   WorkspaceTaskRow,
 } from '@/components/tasks/types';
-import { getReadDb } from '@/db';
+import { getReadDb, toSerializableDatabaseError } from '@/db';
 import {
   clarificationLinks,
   projects,
   tasks,
   workspaceNotes,
 } from '@/db/schema';
-import { hasClerkPublicConfig } from '@/lib/clerk-config';
 import { decryptProjectRow } from '@/lib/security/project-crypto';
 import { getWorkspaceContext } from '@/lib/workspace';
 
@@ -29,7 +27,8 @@ export const metadata: Metadata = {
 };
 
 async function TasksContent() {
-  await connection();
+  'use cache: private';
+  cacheLife({ stale: 45, revalidate: 60 });
 
   const ctx = await getWorkspaceContext();
   if (!ctx) {
@@ -37,37 +36,47 @@ async function TasksContent() {
   }
 
   const db = getReadDb();
-  const [rawProjects, workspaceTasks, notesRows] = await Promise.all([
-    db
-      .select()
-      .from(projects)
-      .where(eq(projects.workspaceId, ctx.workspace.id))
-      .orderBy(desc(projects.updatedAt)),
-    db
-      .select()
-      .from(tasks)
-      .where(eq(tasks.workspaceId, ctx.workspace.id))
-      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
-    db
-      .select()
-      .from(workspaceNotes)
-      .where(eq(workspaceNotes.workspaceId, ctx.workspace.id))
-      .orderBy(desc(workspaceNotes.isPinned), desc(workspaceNotes.updatedAt)),
-  ]);
+  const workspaceProjectIdSubquery = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.workspaceId, ctx.workspace.id));
 
-  const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
-
-  const projectIds = workspaceProjects.map((p) => p.id);
-  const activeLinks = projectIds.length
-    ? await db
+  let rawProjects;
+  let workspaceTasks;
+  let notesRows;
+  let activeLinks;
+  try {
+    [rawProjects, workspaceTasks, notesRows, activeLinks] = await Promise.all([
+      db
+        .select()
+        .from(projects)
+        .where(eq(projects.workspaceId, ctx.workspace.id))
+        .orderBy(desc(projects.updatedAt)),
+      db
+        .select()
+        .from(tasks)
+        .where(eq(tasks.workspaceId, ctx.workspace.id))
+        .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+      db
+        .select()
+        .from(workspaceNotes)
+        .where(eq(workspaceNotes.workspaceId, ctx.workspace.id))
+        .orderBy(desc(workspaceNotes.isPinned), desc(workspaceNotes.updatedAt)),
+      db
         .select({
           projectId: clarificationLinks.projectId,
           token: clarificationLinks.token,
           status: clarificationLinks.status,
         })
         .from(clarificationLinks)
-        .where(inArray(clarificationLinks.projectId, projectIds))
-    : [];
+        .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery)),
+    ]);
+  } catch (error) {
+    console.error('Tasks workspace database query failed:', error);
+    throw toSerializableDatabaseError(error);
+  }
+
+  const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
 
   const activeTokenByProject = new Map<string, string>();
   for (const link of activeLinks) {
@@ -161,29 +170,9 @@ async function TasksContent() {
 }
 
 export default function TasksPage() {
-  const clerkEnabled = hasClerkPublicConfig();
-
   return (
-    <div className="tasks-page-shell min-h-screen p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col justify-between gap-4 sm:gap-5">
-        <SiteHeader clerkEnabled={clerkEnabled} activeRoute="tasks" />
-
-        <main className="flex-1">
-          <Suspense
-            fallback={
-              <div className="flex min-h-72 items-center justify-center rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-8">
-                <p className="text-[14px] font-medium text-[var(--t-text-muted)]">
-                  Loading tasks and notes&hellip;
-                </p>
-              </div>
-            }
-          >
-            <TasksContent />
-          </Suspense>
-        </main>
-
-        <SiteFooter />
-      </div>
-    </div>
+    <Suspense fallback={<TasksSkeleton />}>
+      <TasksContent />
+    </Suspense>
   );
 }

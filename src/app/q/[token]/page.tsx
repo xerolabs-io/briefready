@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { ClientClarificationPortal } from '@/components/q/ClientClarificationPortal';
+import { ClarificationPortalSkeleton } from '@/components/skeletons/PageSkeletons';
 import { isDatabaseConfigured } from '@/db';
 import { loadPublicClarificationLink } from '@/lib/clarification/load-link';
 
@@ -40,19 +41,7 @@ export default function PublicClarificationPage({
   params: Promise<{ token: string }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen p-3 sm:p-5 lg:p-6">
-          <div className="mx-auto max-w-3xl">
-            <div className="bento-card flex min-h-72 items-center justify-center rounded-[28px] p-8">
-              <p className="text-[14px] font-medium text-muted">
-                Loading project questions&hellip;
-              </p>
-            </div>
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<ClarificationPortalSkeleton />}>
       <ResolvedClarificationPage paramsPromise={params} />
     </Suspense>
   );

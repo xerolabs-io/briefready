@@ -17,10 +17,12 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ReauthRequiredBanner } from '@/components/security/ReauthRequiredBanner';
 import { SecurityKeyModal } from '@/components/security/SecurityKeyModal';
+import { consumeWorkspaceMutated } from '@/lib/client-cache';
 import {
   getClerkThemeVariables,
   useIsDarkTheme,
@@ -113,15 +115,17 @@ function NavbarUserPill({
 }
 
 function HeaderMarkup({
-  activeRoute,
+  resolvedActiveRoute,
   isSignedIn,
   isClerkSignedIn,
   clerkEnabled,
+  onWorkspaceNav,
 }: {
-  activeRoute?: NavActiveRoute;
+  resolvedActiveRoute?: NavActiveRoute;
   isSignedIn: boolean;
   isClerkSignedIn: boolean;
   clerkEnabled: boolean;
+  onWorkspaceNav?: (href: string) => void;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
@@ -129,7 +133,7 @@ function HeaderMarkup({
     useState<HomeSectionId>('home');
 
   useEffect(() => {
-    if (activeRoute !== 'home' || isSignedIn) {
+    if (resolvedActiveRoute !== 'home' || isSignedIn) {
       return;
     }
 
@@ -196,11 +200,12 @@ function HeaderMarkup({
       window.removeEventListener('resize', onScrollOrResize);
       window.removeEventListener('hashchange', syncFromHash);
     };
-  }, [activeRoute, isSignedIn]);
+  }, [resolvedActiveRoute, isSignedIn]);
 
   const handleNavClick = (href: string) => {
     setMobileOpen(false);
-    if (activeRoute !== 'home') return;
+    onWorkspaceNav?.(href);
+    if (resolvedActiveRoute !== 'home') return;
 
     if (href === '/') {
       setActiveHomeSection('home');
@@ -217,31 +222,32 @@ function HeaderMarkup({
       href: '/',
       label: 'Home',
       icon: Home,
-      active: activeRoute === 'home' && activeHomeSection === 'home',
+      active: resolvedActiveRoute === 'home' && activeHomeSection === 'home',
     },
     {
       href: '/#who-needs',
       label: 'Who It Helps',
       icon: Sparkles,
-      active: activeRoute === 'home' && activeHomeSection === 'who-needs',
+      active:
+        resolvedActiveRoute === 'home' && activeHomeSection === 'who-needs',
     },
     {
       href: '/#pricing',
       label: 'Plans',
       icon: Tag,
-      active: activeRoute === 'home' && activeHomeSection === 'pricing',
+      active: resolvedActiveRoute === 'home' && activeHomeSection === 'pricing',
     },
     {
       href: '/privacy-policy',
       label: 'Privacy Policy',
       icon: Shield,
-      active: activeRoute === 'privacy-policy',
+      active: resolvedActiveRoute === 'privacy-policy',
     },
     {
       href: '/roadmap',
       label: 'Roadmap',
       icon: Map,
-      active: activeRoute === 'roadmap',
+      active: resolvedActiveRoute === 'roadmap',
     },
   ];
 
@@ -250,24 +256,24 @@ function HeaderMarkup({
       href: '/dashboard',
       label: 'Dashboard',
       icon: LayoutDashboard,
-      active: activeRoute === 'dashboard',
+      active: resolvedActiveRoute === 'dashboard',
     },
     {
       href: '/projects',
       label: 'My Projects',
       icon: FolderKanban,
-      active: activeRoute === 'projects',
+      active: resolvedActiveRoute === 'projects',
     },
     {
       href: '/tasks',
       label: 'To-Do',
       icon: CheckSquare,
-      active: activeRoute === 'tasks',
+      active: resolvedActiveRoute === 'tasks',
     },
   ];
 
   const navLinks = isSignedIn ? signedInLinks : signedOutLinks;
-  const isFullBleedHome = activeRoute === 'home';
+  const isFullBleedHome = resolvedActiveRoute === 'home';
 
   return (
     <div
@@ -279,9 +285,8 @@ function HeaderMarkup({
     >
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute top-0 -z-10 h-12 ${
-          isFullBleedHome ? 'inset-x-0' : '-inset-x-3 sm:-inset-x-4'
-        }`}
+        className={`pointer-events-none absolute top-0 -z-10 h-12 ${isFullBleedHome ? 'inset-x-0' : '-inset-x-3 sm:-inset-x-4'
+          }`}
         style={{
           background:
             'linear-gradient(to bottom, var(--bg-canvas) 0%, var(--bg-canvas) 60%, transparent 100%)',
@@ -343,24 +348,16 @@ function HeaderMarkup({
                   key={item.href}
                   href={item.href}
                   onClick={() => handleNavClick(item.href)}
-                  prefetch={
-                    item.href === '/dashboard' ||
-                    item.href === '/projects' ||
-                    item.href === '/tasks'
-                      ? false
-                      : undefined
-                  }
+                  prefetch
                   aria-current={item.active ? 'page' : undefined}
-                  className={`relative flex items-center gap-2 rounded-full border px-4 py-2 text-[14.5px] font-medium transition-colors duration-150 ${
-                    item.active
+                  className={`relative flex items-center gap-2 rounded-full border px-4 py-2 text-[14.5px] font-medium transition-colors duration-150 ${item.active
                       ? 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--t-text-strong,var(--text-main))] shadow-xs'
                       : 'border-transparent text-[var(--t-text-secondary,var(--text-muted))] hover:text-[var(--t-text-strong,var(--text-main))]'
-                  }`}
+                    }`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      item.active ? 'text-[var(--nav-accent)]' : 'text-muted'
-                    }`}
+                    className={`h-4 w-4 shrink-0 ${item.active ? 'text-[var(--nav-accent)]' : 'text-muted'
+                      }`}
                     strokeWidth={1.5}
                     aria-hidden="true"
                   />
@@ -437,16 +434,14 @@ function HeaderMarkup({
                   href={item.href}
                   onClick={() => handleNavClick(item.href)}
                   aria-current={item.active ? 'page' : undefined}
-                  className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-medium transition-colors duration-150 ${
-                    item.active
+                  className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-medium transition-colors duration-150 ${item.active
                       ? 'border-l-2 border-[var(--nav-accent)] bg-[var(--bg-subtle)] text-[var(--t-text-strong,var(--text-main))]'
                       : 'text-[var(--t-text-secondary,var(--text-muted))] hover:bg-[var(--bg-subtle)] hover:text-[var(--t-text-strong,var(--text-main))]'
-                  }`}
+                    }`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      item.active ? 'text-[var(--nav-accent)]' : 'text-muted'
-                    }`}
+                    className={`h-4 w-4 shrink-0 ${item.active ? 'text-[var(--nav-accent)]' : 'text-muted'
+                      }`}
                     strokeWidth={1.5}
                     aria-hidden="true"
                   />
@@ -471,7 +466,7 @@ function HeaderMarkup({
                   className="flex w-full items-center gap-2.5 rounded-xl px-4 py-2.5 text-[15px] font-medium text-[var(--t-text-secondary,var(--text-muted))] transition-colors duration-150 hover:bg-[var(--bg-subtle)] hover:text-[var(--t-text-strong,var(--text-main))] cursor-pointer"
                 >
                   <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                  <span>Security Keys</span>
+                  <span>Sessions</span>
                 </button>
               </div>
             ) : (
@@ -511,20 +506,46 @@ function HeaderMarkup({
 }
 
 function ClerkSyncedHeader({
-  activeRoute,
+  resolvedActiveRoute,
   initialClerkSignedIn,
   isDemoSignedIn,
-}: Omit<SiteHeaderClientProps, 'clerkEnabled'>) {
+  onWorkspaceNav,
+}: Omit<SiteHeaderClientProps, 'clerkEnabled' | 'activeRoute'> & {
+  resolvedActiveRoute?: NavActiveRoute;
+  onWorkspaceNav: (href: string) => void;
+}) {
   const { isSignedIn } = useAuth();
   const resolvedClerkSignedIn = Boolean(isSignedIn ?? initialClerkSignedIn);
   const resolvedSignedIn = isDemoSignedIn || resolvedClerkSignedIn;
 
   return (
     <HeaderMarkup
-      activeRoute={activeRoute}
+      resolvedActiveRoute={resolvedActiveRoute}
       isSignedIn={resolvedSignedIn}
       isClerkSignedIn={resolvedClerkSignedIn}
       clerkEnabled
+      onWorkspaceNav={onWorkspaceNav}
+    />
+  );
+}
+
+/**
+ * Pure Suspense fallback shell without `usePathname()` so Next.js 16 Cache
+ * Components can prerender dynamic routes (`/projects/[id]`, `/sign-in/...`).
+ */
+export function SiteHeaderFallback({
+  activeRoute,
+  defaultSignedIn = false,
+}: {
+  activeRoute?: NavActiveRoute;
+  defaultSignedIn?: boolean;
+}) {
+  return (
+    <HeaderMarkup
+      resolvedActiveRoute={activeRoute}
+      isSignedIn={defaultSignedIn}
+      isClerkSignedIn={false}
+      clerkEnabled={false}
     />
   );
 }
@@ -535,22 +556,52 @@ export function SiteHeaderClient({
   isDemoSignedIn,
   clerkEnabled,
 }: SiteHeaderClientProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+
+  const resolvedActiveRoute: NavActiveRoute | undefined =
+    activeRoute ??
+    (pathname?.startsWith('/dashboard')
+      ? 'dashboard'
+      : pathname?.startsWith('/projects')
+        ? 'projects'
+        : pathname?.startsWith('/tasks')
+          ? 'tasks'
+          : pathname === '/'
+            ? 'home'
+            : pathname?.startsWith('/privacy-policy')
+              ? 'privacy-policy'
+              : pathname?.startsWith('/roadmap')
+                ? 'roadmap'
+                : undefined);
+
+  const handleWorkspaceNav = (href: string) => {
+    if (
+      (href === '/dashboard' || href === '/projects' || href === '/tasks') &&
+      consumeWorkspaceMutated()
+    ) {
+      window.setTimeout(() => router.refresh(), 0);
+    }
+  };
+
   if (clerkEnabled) {
     return (
       <ClerkSyncedHeader
-        activeRoute={activeRoute}
+        resolvedActiveRoute={resolvedActiveRoute}
         initialClerkSignedIn={initialClerkSignedIn}
         isDemoSignedIn={isDemoSignedIn}
+        onWorkspaceNav={handleWorkspaceNav}
       />
     );
   }
 
   return (
     <HeaderMarkup
-      activeRoute={activeRoute}
+      resolvedActiveRoute={resolvedActiveRoute}
       isSignedIn={isDemoSignedIn || initialClerkSignedIn}
       isClerkSignedIn={initialClerkSignedIn}
       clerkEnabled={false}
+      onWorkspaceNav={handleWorkspaceNav}
     />
   );
 }

@@ -1,14 +1,13 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Metadata } from 'next';
-import { io } from 'next/cache';
+import { cacheLife } from 'next/cache';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
 import { z } from 'zod';
 import { DemoBannerActions } from '@/components/DemoBannerActions';
-import { SiteFooter } from '@/components/SiteFooter';
-import { SiteHeader } from '@/components/SiteHeader';
 import { ProjectRoom } from '@/components/project/ProjectRoom';
-import { getReadDb } from '@/db';
+import { ProjectRoomSkeleton } from '@/components/skeletons/PageSkeletons';
+import { getReadDb, toSerializableDatabaseError } from '@/db';
 import {
   briefItems,
   briefVersions,
@@ -19,7 +18,6 @@ import {
   projects,
   tasks,
 } from '@/db/schema';
-import { hasClerkPublicConfig } from '@/lib/clerk-config';
 import {
   annotateDocumentIntegrity,
   annotateVersionIntegrity,
@@ -42,101 +40,124 @@ export const metadata: Metadata = {
 
 const uuidSchema = z.string().uuid();
 
-async function ProjectDetailContent({
+async function ProjectDetailLoader({
   paramsPromise,
 }: {
   paramsPromise: Promise<{ id: string }>;
 }) {
-  await io();
-  const ctx = await getWorkspaceContext();
-  if (!ctx) {
-    redirect('/sign-in');
-  }
-
   const { id } = await paramsPromise;
   if (!uuidSchema.safeParse(id).success) {
     notFound();
   }
 
-  const db = getReadDb();
-  const [rawProject] = await db
-    .select()
-    .from(projects)
-    .where(
-      and(eq(projects.id, id), eq(projects.workspaceId, ctx.workspace.id)),
-    )
-    .limit(1);
+  return <ProjectDetailContent id={id} />;
+}
 
+async function ProjectDetailContent({ id }: { id: string }) {
+  'use cache: private';
+  cacheLife({ stale: 30, revalidate: 60 });
+
+  const ctx = await getWorkspaceContext();
+  if (!ctx) {
+    redirect('/sign-in');
+  }
+
+  const db = getReadDb();
+  const projectLinkIdSubquery = db
+    .select({ id: clarificationLinks.id })
+    .from(clarificationLinks)
+    .where(eq(clarificationLinks.projectId, id));
+
+  let rawProjectRows;
+  let rawItems;
+  let rawVersions;
+  let rawLinks;
+  let projectTasks;
+  let rawMessages;
+  let rawDocuments;
+  let allWorkspaceProjects;
+  let rawQuestions;
+  try {
+    [
+      rawProjectRows,
+      rawItems,
+      rawVersions,
+      rawLinks,
+      projectTasks,
+      rawMessages,
+      rawDocuments,
+      allWorkspaceProjects,
+      rawQuestions,
+    ] = await Promise.all([
+      db
+        .select()
+        .from(projects)
+        .where(
+          and(eq(projects.id, id), eq(projects.workspaceId, ctx.workspace.id)),
+        )
+        .limit(1),
+      db
+        .select()
+        .from(briefItems)
+        .where(eq(briefItems.projectId, id))
+        .orderBy(asc(briefItems.sortOrder), asc(briefItems.createdAt)),
+      db
+        .select()
+        .from(briefVersions)
+        .where(eq(briefVersions.projectId, id))
+        .orderBy(desc(briefVersions.versionNumber)),
+      db
+        .select()
+        .from(clarificationLinks)
+        .where(eq(clarificationLinks.projectId, id))
+        .orderBy(desc(clarificationLinks.roundNumber)),
+      db
+        .select()
+        .from(tasks)
+        .where(eq(tasks.projectId, id))
+        .orderBy(asc(tasks.position), asc(tasks.createdAt)),
+      db
+        .select()
+        .from(projectMessages)
+        .where(eq(projectMessages.projectId, id))
+        .orderBy(asc(projectMessages.createdAt)),
+      db
+        .select()
+        .from(projectDocuments)
+        .where(eq(projectDocuments.projectId, id))
+        .orderBy(desc(projectDocuments.createdAt)),
+      db
+        .select({
+          id: projects.id,
+          isCommitted: projects.isCommitted,
+          triageStatus: projects.triageStatus,
+          estimatedHoursMin: projects.estimatedHoursMin,
+          estimatedHoursMax: projects.estimatedHoursMax,
+        })
+        .from(projects)
+        .where(eq(projects.workspaceId, ctx.workspace.id)),
+      db
+        .select()
+        .from(clarificationQuestions)
+        .where(inArray(clarificationQuestions.linkId, projectLinkIdSubquery))
+        .orderBy(asc(clarificationQuestions.priorityOrder)),
+    ]);
+  } catch (error) {
+    console.error('Project detail database query failed:', error);
+    throw toSerializableDatabaseError(error);
+  }
+
+  const rawProject = rawProjectRows[0];
   if (!rawProject) {
     notFound();
   }
   const project = decryptProjectRow(rawProject);
-
-  const [
-    rawItems,
-    rawVersions,
-    rawLinks,
-    projectTasks,
-    rawMessages,
-    rawDocuments,
-    allWorkspaceProjects,
-  ] = await Promise.all([
-    db
-      .select()
-      .from(briefItems)
-      .where(eq(briefItems.projectId, id))
-      .orderBy(asc(briefItems.sortOrder), asc(briefItems.createdAt)),
-    db
-      .select()
-      .from(briefVersions)
-      .where(eq(briefVersions.projectId, id))
-      .orderBy(desc(briefVersions.versionNumber)),
-    db
-      .select()
-      .from(clarificationLinks)
-      .where(eq(clarificationLinks.projectId, id))
-      .orderBy(desc(clarificationLinks.roundNumber)),
-    db
-      .select()
-      .from(tasks)
-      .where(eq(tasks.projectId, id))
-      .orderBy(asc(tasks.position), asc(tasks.createdAt)),
-    db
-      .select()
-      .from(projectMessages)
-      .where(eq(projectMessages.projectId, id))
-      .orderBy(asc(projectMessages.createdAt)),
-    db
-      .select()
-      .from(projectDocuments)
-      .where(eq(projectDocuments.projectId, id))
-      .orderBy(desc(projectDocuments.createdAt)),
-    db
-      .select({
-        id: projects.id,
-        isCommitted: projects.isCommitted,
-        triageStatus: projects.triageStatus,
-        estimatedHoursMin: projects.estimatedHoursMin,
-        estimatedHoursMax: projects.estimatedHoursMax,
-      })
-      .from(projects)
-      .where(eq(projects.workspaceId, ctx.workspace.id)),
-  ]);
 
   const items = rawItems.map((i) => decryptBriefItemRow(i));
   const versions = rawVersions.map((v) => decryptBriefVersionRow(v));
   const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
   const messages = rawMessages.map((m) => decryptProjectMessageRow(m));
   const documents = rawDocuments.map((d) => decryptProjectDocumentRow(d));
-
-  const linkIds = links.map((l) => l.id);
-  const rawQuestions = linkIds.length
-    ? await db
-        .select()
-        .from(clarificationQuestions)
-        .where(inArray(clarificationQuestions.linkId, linkIds))
-        .orderBy(asc(clarificationQuestions.priorityOrder))
-    : [];
   const questions = rawQuestions.map((q) => decryptClarificationQuestionRow(q));
 
   const committedHoursElsewhere = allWorkspaceProjects
@@ -288,27 +309,9 @@ async function ProjectDetailContent({
 export default function ProjectDetailPage({
   params,
 }: PageProps<'/projects/[id]'>) {
-  const clerkEnabled = hasClerkPublicConfig();
-
   return (
-    <div className="project-room-page-shell min-h-screen p-3 sm:p-4 lg:p-5">
-      <div className="mx-auto max-w-[1440px] space-y-4 sm:space-y-5">
-        <SiteHeader clerkEnabled={clerkEnabled} activeRoute="projects" />
-        <main className="space-y-4 sm:space-y-5">
-          <Suspense
-            fallback={
-              <div className="flex min-h-64 items-center justify-center rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-8">
-                <p className="text-[14px] font-medium text-[var(--t-text-muted)]">
-                  Loading project&hellip;
-                </p>
-              </div>
-            }
-          >
-            <ProjectDetailContent paramsPromise={params} />
-          </Suspense>
-        </main>
-        <SiteFooter />
-      </div>
-    </div>
+    <Suspense fallback={<ProjectRoomSkeleton />}>
+      <ProjectDetailLoader paramsPromise={params} />
+    </Suspense>
   );
 }

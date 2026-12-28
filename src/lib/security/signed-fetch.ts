@@ -3,6 +3,7 @@ import {
   getOrCreateDeviceKeyRecord,
   SigningEnrollmentError,
 } from '@/lib/security/browser-signer';
+import { markWorkspaceMutated } from '@/lib/client-cache';
 
 export const SECURITY_EVENT_NAME = 'briefready:security-state';
 
@@ -76,6 +77,9 @@ export async function signedFetch(
       ...init,
       headers: mergedHeaders,
     });
+    if (res.ok && method !== 'GET' && method !== 'HEAD') {
+      markWorkspaceMutated();
+    }
     return { response: res, keyId: signer.keyId };
   }
 

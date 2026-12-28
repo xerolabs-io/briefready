@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SecurityKeysListSkeleton } from '@/components/skeletons/PageSkeletons';
 import { clearLocalSigningKey } from '@/lib/security/browser-signer';
 import {
   SECURITY_EVENT_NAME,
@@ -92,7 +93,7 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
             setReauthBlocked(true);
             setError(
               data.error ||
-                'A signing key on this session was revoked. Sign in again using the banner above to issue a fresh browser key.',
+              'A signing key on this session was revoked. Sign in again using the banner above to issue a fresh browser key.',
             );
           } else {
             setError(
@@ -224,10 +225,10 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
                 id="security-keys-title"
                 className="text-lg font-semibold tracking-tight sm:text-xl"
               >
-                Browser Security Keys
+                Browser Sessions
               </h2>
               <p className="mt-0.5 text-[13px] text-muted">
-                Non-extractable ECDSA P-256 keys sign workspace reads and edits from this device.
+                Your all active sessions for this account.
               </p>
             </div>
           </div>
@@ -244,14 +245,14 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
         </div>
 
         <div className="mt-5 space-y-4">
-          <div className="bg-subtle/60 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] px-4 py-3 text-[12.5px]">
+          {/* <div className="bg-subtle/60 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] px-4 py-3 text-[12.5px]">
             <span className="font-medium text-muted">
               Private key material never leaves browser IndexedDB.
             </span>
             <span className="font-mono text-[11.5px] font-semibold text-indigo-600 dark:text-indigo-400">
               {activeCount} active {activeCount === 1 ? 'key' : 'keys'}
             </span>
-          </div>
+          </div> */}
 
           {reauthBlocked && (
             <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-[13px] text-rose-700 dark:text-rose-300">
@@ -283,10 +284,7 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
           )}
 
           {loading ? (
-            <div className="flex items-center justify-center gap-2.5 py-10 text-[13.5px] text-muted">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-500" aria-hidden="true" />
-              <span>Verifying device signature &amp; loading keys…</span>
-            </div>
+            <SecurityKeysListSkeleton />
           ) : keys.length === 0 ? (
             <div className="bg-subtle/50 rounded-2xl border border-[var(--border-subtle)] px-4 py-8 text-center text-[13.5px] text-muted">
               No browser signing keys recorded yet for this workspace session.
@@ -307,11 +305,10 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex min-w-0 items-start gap-3">
                         <span
-                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                            isActive
-                              ? 'bg-indigo-500/15 text-indigo-500'
-                              : 'bg-zinc-500/15 text-muted'
-                          }`}
+                          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${isActive
+                            ? 'bg-indigo-500/15 text-indigo-500'
+                            : 'bg-zinc-500/15 text-muted'
+                            }`}
                         >
                           <KeyRound className="h-4 w-4" aria-hidden="true" />
                         </span>
@@ -335,12 +332,12 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
                             )}
                           </div>
 
-                          <p
+                          {/* <p
                             title={`SHA-256 SPKI: ${item.fingerprint}`}
                             className="font-mono text-[11.5px] text-muted"
                           >
                             fp:{item.fingerprint.slice(0, 16)}&hellip;{item.fingerprint.slice(-6)}
-                          </p>
+                          </p> */}
 
                           <p className="text-[12px] text-muted">
                             Enrolled {formatKeyTimestamp(item.createdAtIso)}
