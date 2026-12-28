@@ -19,6 +19,10 @@ import {
 } from '@/lib/security/integrity';
 import { annotateDocumentIntegrity } from '@/lib/security/integrity-views';
 import {
+  buildDefaultDeliverablesFromBrief,
+  buildDefaultMilestonesFromProject,
+} from '@/lib/contracts/contract-helpers';
+import {
   decryptBriefItemRow,
   decryptClarificationLinkRow,
   decryptClarificationQuestionRow,
@@ -103,7 +107,8 @@ export async function POST(
   const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
   const recentMsgs = rawMsgs.map((m) => decryptProjectMessageRow(m));
 
-  const latestLink = links[0] ?? null;
+  const latestLink =
+    links.find((l) => l.linkType !== 'contract_approval') ?? null;
   const rawQuestions = latestLink
     ? await db
         .select()
@@ -237,7 +242,8 @@ export async function POST(
             .where(eq(clarificationLinks.id, targetLink.id));
         }
 
-        updatedLinkId = targetLink.id;
+        const activeTargetId = targetLink.id;
+        updatedLinkId = activeTargetId;
 
         if (
           copilotResult.questionDrafts &&
@@ -245,17 +251,17 @@ export async function POST(
         ) {
           await tx
             .delete(clarificationQuestions)
-            .where(eq(clarificationQuestions.linkId, targetLink.id));
+            .where(eq(clarificationQuestions.linkId, activeTargetId));
 
           await tx.insert(clarificationQuestions).values(
             copilotResult.questionDrafts.slice(0, 10).map((q, idx) => {
               const qId = newId();
               return {
                 id: qId,
-                linkId: targetLink.id,
+                linkId: activeTargetId,
                 briefItemId: null,
                 priorityOrder: idx + 1,
-                ...encryptClarificationQuestionFields(qId, targetLink.id, {
+                ...encryptClarificationQuestionFields(qId, activeTargetId, {
                   questionText: q.questionText,
                   whyItMatters: q.whyItMatters ?? null,
                 }),
@@ -274,11 +280,24 @@ export async function POST(
     if (storedArtifact && storedArtifact.type === 'document_pdf') {
       const docSubtitle = storedArtifact.subtitle ?? null;
       const docDisclaimer = storedArtifact.disclaimer ?? null;
+      const deliverablesJson =
+        storedArtifact.docType === 'agreement'
+          ? buildDefaultDeliverablesFromBrief(items, project.title)
+          : [];
+      const milestonesJson =
+        storedArtifact.docType === 'agreement'
+          ? buildDefaultMilestonesFromProject({
+              budgetText: project.budgetText,
+              deadlineText: project.deadlineText,
+            })
+          : [];
       const docId = newId();
       const encDoc = encryptProjectDocumentFields(docId, id, {
         title: storedArtifact.title,
         subtitle: docSubtitle,
         sectionsJson: storedArtifact.sections,
+        deliverablesJson,
+        milestonesJson,
         disclaimer: docDisclaimer,
       });
 
@@ -292,6 +311,9 @@ export async function POST(
           title: encDoc.title,
           subtitle: encDoc.subtitle,
           sectionsJson: encDoc.sectionsJson as typeof storedArtifact.sections,
+          deliverablesJson:
+            encDoc.deliverablesJson as typeof deliverablesJson,
+          milestonesJson: encDoc.milestonesJson as typeof milestonesJson,
           disclaimer: encDoc.disclaimer,
           integritySig: signProjectDocument({
             workspaceId: workspaceCtx.workspace.id,
@@ -300,6 +322,8 @@ export async function POST(
             title: storedArtifact.title,
             subtitle: docSubtitle,
             sectionsJson: storedArtifact.sections,
+            deliverablesJson,
+            milestonesJson,
             disclaimer: docDisclaimer,
           }),
           createdAt: replyTime,

@@ -26,7 +26,7 @@ export function LandingPricingSection() {
               Explore BriefReady in an isolated sandbox
             </span>
             <span className="text-[14.5px] text-[var(--t-text-secondary)]">
-              Pre-loaded with 3 realistic client projects, live /q/ link rounds,
+              Pre-loaded with 3 realistic client projects, live clarification rounds,
               and Kanban tasks.
             </span>
           </div>

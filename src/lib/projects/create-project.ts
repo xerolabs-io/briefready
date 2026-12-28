@@ -35,6 +35,7 @@ export interface CreateProjectInput {
   rawMessage: string;
   clientName?: string;
   title?: string;
+  leadMemberId?: string | null;
   sourceChannel?: 'paste' | 'csv_batch';
 }
 
@@ -80,6 +81,7 @@ export async function createAnalyzedProject(
         estimatedHoursMin: analysis.estimatedHoursMin,
         estimatedHoursMax: analysis.estimatedHoursMax,
         isCommitted: false,
+        leadMemberId: input.leadMemberId ?? null,
         currentVersion: 1,
         lastAnalyzedAt: now,
       })

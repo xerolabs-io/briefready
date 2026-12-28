@@ -126,6 +126,8 @@ export const workspaceMembers = pgTable(
     displayName: text('display_name').notNull(),
     email: text('email'),
     role: text('role').notNull().default('member'),
+    specialty: text('specialty'),
+    weeklyCapacityHours: integer('weekly_capacity_hours').notNull().default(40),
     status: text('status').notNull().default('active'),
     isSampleSeat: boolean('is_sample_seat').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -150,6 +152,10 @@ export const workspaceMembers = pgTable(
     check(
       'workspace_members_role_check',
       sql`${table.role} in ('owner', 'admin', 'member')`,
+    ),
+    check(
+      'workspace_members_capacity_check',
+      sql`${table.weeklyCapacityHours} > 0 and ${table.weeklyCapacityHours} <= 168`,
     ),
     check(
       'workspace_members_status_check',
@@ -327,6 +333,9 @@ export const briefItems = pgTable(
   ],
 );
 
+export const LINK_TYPES = ['clarification', 'contract_approval'] as const;
+export type ClarificationLinkType = (typeof LINK_TYPES)[number];
+
 export const clarificationLinks = pgTable(
   'clarification_links',
   {
@@ -334,6 +343,8 @@ export const clarificationLinks = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    linkType: text('link_type').notNull().default('clarification'),
+    documentId: uuid('document_id'),
     token: text('token').notNull().unique(),
     roundNumber: integer('round_number').notNull().default(1),
     status: text('status').notNull().default('active'),
@@ -351,6 +362,7 @@ export const clarificationLinks = pgTable(
   },
   (table) => [
     index('clarification_links_project_id_idx').on(table.projectId),
+    index('clarification_links_document_idx').on(table.documentId),
     index('clarification_links_project_round_idx').on(
       table.projectId,
       table.roundNumber,
@@ -358,6 +370,10 @@ export const clarificationLinks = pgTable(
     check(
       'clarification_links_status_check',
       sql`${table.status} in ('draft', 'active', 'submitted', 'expired')`,
+    ),
+    check(
+      'clarification_links_type_check',
+      sql`${table.linkType} in ('clarification', 'contract_approval')`,
     ),
   ],
 );
@@ -596,6 +612,19 @@ export interface DocumentSection {
   bullets?: string[];
 }
 
+export interface ContractDeliverable {
+  id: string;
+  title: string;
+  included: boolean;
+}
+
+export interface PaymentMilestone {
+  id: string;
+  title: string;
+  dueTrigger: string;
+  amountLabel: string;
+}
+
 export const projectDocuments = pgTable(
   'project_documents',
   {
@@ -610,11 +639,24 @@ export const projectDocuments = pgTable(
     title: text('title').notNull(),
     subtitle: text('subtitle'),
     sectionsJson: jsonb('sections_json').$type<DocumentSection[]>().notNull(),
+    deliverablesJson: jsonb('deliverables_json')
+      .$type<ContractDeliverable[]>()
+      .notNull()
+      .default([]),
+    milestonesJson: jsonb('milestones_json')
+      .$type<PaymentMilestone[]>()
+      .notNull()
+      .default([]),
     disclaimer: text('disclaimer'),
     signatureDataUrl: text('signature_data_url'),
     signedByName: text('signed_by_name'),
     signedByRole: text('signed_by_role'),
     signedAt: timestamp('signed_at', { withTimezone: true }),
+    clientSignatureDataUrl: text('client_signature_data_url'),
+    clientSignedByName: text('client_signed_by_name'),
+    clientSignedAt: timestamp('client_signed_at', { withTimezone: true }),
+    clientApprovalToken: text('client_approval_token'),
+    isScopeLocked: boolean('is_scope_locked').notNull().default(false),
     integritySig: text('integrity_sig'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()

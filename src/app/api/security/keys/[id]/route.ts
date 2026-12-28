@@ -84,8 +84,8 @@ export async function DELETE(
         workspaceId: workspaceCtx.workspace.id,
         projectId: null,
         eventType: 'security_key_revoked',
-        title: `Browser security key revoked (${updated.deviceLabel})`,
-        detail: `ECDSA P-256 · ${updated.keyFingerprint.slice(0, 12)}…`,
+        title: `Browser session ended (${updated.deviceLabel})`,
+        detail: `Session key · ${updated.keyFingerprint.slice(0, 10)}…`,
         createdAt: now,
       });
 

@@ -95,7 +95,7 @@ export default function OpenGraphImage() {
         <div style={{ display: 'flex', gap: 14 }}>
           {[
             'No Silent AI Assumptions',
-            'One-Time /q/ Client Links',
+            'One-Time Client Links',
             'To-Do & Workspace Notes',
           ].map((pill) => (
             <div

@@ -3,13 +3,20 @@ import { getDb } from '@/db';
 import {
   clarificationLinks,
   clarificationQuestions,
+  projectDocuments,
   projects,
   workspaces,
+  type ClarificationLinkType,
+  type ContractDeliverable,
+  type DocumentSection,
+  type PaymentMilestone,
 } from '@/db/schema';
+import { annotateDocumentIntegrity } from '@/lib/security/integrity-views';
 import { verifyClarificationLink } from '@/lib/security/integrity';
 import {
   decryptClarificationLinkFields,
   decryptClarificationQuestionFields,
+  decryptProjectDocumentRow,
   decryptProjectFields,
 } from '@/lib/security/project-crypto';
 
@@ -23,8 +30,29 @@ export interface PublicClarificationQuestion {
   answeredAtIso: string | null;
 }
 
+export interface PublicContractDocument {
+  id: string;
+  docType: 'agreement' | 'proposal' | 'scope_summary';
+  title: string;
+  subtitle: string | null;
+  sections: DocumentSection[];
+  deliverables: ContractDeliverable[];
+  milestones: PaymentMilestone[];
+  disclaimer: string | null;
+  signatureDataUrl: string | null;
+  signedByName: string | null;
+  signedByRole: string | null;
+  signedAtIso: string | null;
+  clientSignatureDataUrl: string | null;
+  clientSignedByName: string | null;
+  clientSignedAtIso: string | null;
+  isScopeLocked: boolean;
+  integrityStatus: 'verified' | 'tampered' | 'unsealed';
+}
+
 export interface PublicClarificationData {
   token: string;
+  linkType: ClarificationLinkType;
   roundNumber: number;
   status: 'active' | 'submitted' | 'expired';
   projectTitle: string;
@@ -36,6 +64,7 @@ export interface PublicClarificationData {
   submittedAtIso: string | null;
   expiresAtIso: string | null;
   questions: PublicClarificationQuestion[];
+  contractDocument: PublicContractDocument | null;
 }
 
 export type LoadedPublicLink =
@@ -173,6 +202,8 @@ export async function loadPublicClarificationLink(
       id: clarificationLinks.id,
       projectId: clarificationLinks.projectId,
       workspaceId: projects.workspaceId,
+      linkType: clarificationLinks.linkType,
+      documentId: clarificationLinks.documentId,
       token: clarificationLinks.token,
       roundNumber: clarificationLinks.roundNumber,
       status: clarificationLinks.status,
@@ -218,25 +249,72 @@ export async function loadPublicClarificationLink(
     resolvedStatus = 'expired';
   }
 
-  const rawQuestions = await db
-    .select({
-      id: clarificationQuestions.id,
-      linkId: clarificationQuestions.linkId,
-      priorityOrder: clarificationQuestions.priorityOrder,
-      questionText: clarificationQuestions.questionText,
-      whyItMatters: clarificationQuestions.whyItMatters,
-      answerText: clarificationQuestions.answerText,
-      answerClarity: clarificationQuestions.answerClarity,
-      answeredAt: clarificationQuestions.answeredAt,
-    })
-    .from(clarificationQuestions)
-    .where(eq(clarificationQuestions.linkId, row.id))
-    .orderBy(asc(clarificationQuestions.priorityOrder));
+  const resolvedLinkType: ClarificationLinkType =
+    row.linkType === 'contract_approval' ? 'contract_approval' : 'clarification';
+
+  let contractDocument: PublicContractDocument | null = null;
+  if (resolvedLinkType === 'contract_approval' && row.documentId) {
+    const [rawDoc] = await db
+      .select()
+      .from(projectDocuments)
+      .where(eq(projectDocuments.id, row.documentId))
+      .limit(1);
+
+    if (!rawDoc || rawDoc.projectId !== row.projectId) {
+      return { state: 'not_found' };
+    }
+
+    const decDoc = annotateDocumentIntegrity(decryptProjectDocumentRow(rawDoc));
+    contractDocument = {
+      id: decDoc.id,
+      docType: decDoc.docType as PublicContractDocument['docType'],
+      title: decDoc.title,
+      subtitle: decDoc.subtitle,
+      sections: decDoc.sectionsJson,
+      deliverables: Array.isArray(decDoc.deliverablesJson)
+        ? decDoc.deliverablesJson
+        : [],
+      milestones: Array.isArray(decDoc.milestonesJson)
+        ? decDoc.milestonesJson
+        : [],
+      disclaimer: decDoc.disclaimer,
+      signatureDataUrl: decDoc.signatureDataUrl ?? null,
+      signedByName: decDoc.signedByName ?? null,
+      signedByRole: decDoc.signedByRole ?? null,
+      signedAtIso: decDoc.signedAt ? decDoc.signedAt.toISOString() : null,
+      clientSignatureDataUrl: decDoc.clientSignatureDataUrl ?? null,
+      clientSignedByName: decDoc.clientSignedByName ?? null,
+      clientSignedAtIso: decDoc.clientSignedAt
+        ? decDoc.clientSignedAt.toISOString()
+        : null,
+      isScopeLocked: Boolean(decDoc.isScopeLocked),
+      integrityStatus: decDoc.integrityStatus,
+    };
+  }
+
+  const rawQuestions =
+    resolvedLinkType === 'clarification'
+      ? await db
+          .select({
+            id: clarificationQuestions.id,
+            linkId: clarificationQuestions.linkId,
+            priorityOrder: clarificationQuestions.priorityOrder,
+            questionText: clarificationQuestions.questionText,
+            whyItMatters: clarificationQuestions.whyItMatters,
+            answerText: clarificationQuestions.answerText,
+            answerClarity: clarificationQuestions.answerClarity,
+            answeredAt: clarificationQuestions.answeredAt,
+          })
+          .from(clarificationQuestions)
+          .where(eq(clarificationQuestions.linkId, row.id))
+          .orderBy(asc(clarificationQuestions.priorityOrder))
+      : [];
 
   const questions = unwrapPublicQuestions(rawQuestions);
 
   const data: PublicClarificationData = {
     token: row.token,
+    linkType: resolvedLinkType,
     roundNumber: row.roundNumber,
     status: resolvedStatus,
     projectTitle: row.projectTitle,
@@ -256,6 +334,7 @@ export async function loadPublicClarificationLink(
       answerClarity: q.answerClarity,
       answeredAtIso: q.answeredAt ? q.answeredAt.toISOString() : null,
     })),
+    contractDocument,
   };
 
   return {

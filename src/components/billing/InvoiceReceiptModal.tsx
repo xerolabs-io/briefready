@@ -76,7 +76,7 @@ export function InvoiceReceiptModal({
               {invoice.integrityStatus === 'verified' && (
                 <span className="home-font-mono inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                   <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                  HMAC Verified
+                  Verified Receipt
                 </span>
               )}
             </div>

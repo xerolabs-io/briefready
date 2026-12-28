@@ -8,6 +8,10 @@ import type {
   TaskProjectOption,
   TaskStatus,
 } from '@/components/tasks/types';
+import {
+  formatMemberLoadLabel,
+  type AgencyCapacitySummary,
+} from '@/lib/team/capacity';
 import type { SerializedTeamMember } from '@/lib/team/members';
 
 interface NewTaskModalProps {
@@ -15,6 +19,7 @@ interface NewTaskModalProps {
   defaultStatus?: TaskStatus;
   projects: TaskProjectOption[];
   teamMembers?: SerializedTeamMember[];
+  teamCapacity?: AgencyCapacitySummary | null;
   onClose: () => void;
   onCreate: (input: {
     title: string;
@@ -33,6 +38,7 @@ export function NewTaskModal({
   defaultStatus = 'ready_to_start',
   projects,
   teamMembers = [],
+  teamCapacity = null,
   onClose,
   onCreate,
 }: NewTaskModalProps) {
@@ -233,12 +239,32 @@ export function NewTaskModal({
                   className="bg-subtle mt-1.5 w-full rounded-2xl border border-[var(--border-subtle)] px-3.5 py-2.5 text-[13.5px]"
                 >
                   <option value="">Unassigned</option>
-                  {teamMembers.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.displayName} ({member.role})
-                    </option>
-                  ))}
+                  {teamMembers.map((member) => {
+                    const snap = teamCapacity?.members.find(
+                      (m) => m.memberId === member.id,
+                    );
+                    return (
+                      <option key={member.id} value={member.id}>
+                        {snap
+                          ? formatMemberLoadLabel(snap)
+                          : `${member.displayName} (${member.role})`}
+                      </option>
+                    );
+                  })}
                 </select>
+                {(() => {
+                  const selectedSnap = teamCapacity?.members.find(
+                    (m) => m.memberId === assigneeMemberId,
+                  );
+                  if (selectedSnap?.status === 'overloaded') {
+                    return (
+                      <p className="mt-1.5 text-[12px] font-medium text-rose-600 dark:text-rose-400">
+                        {selectedSnap.displayName} is already overloaded ({selectedSnap.totalCommittedHours}/{selectedSnap.weeklyCapacityHours}h).
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
             )}
 

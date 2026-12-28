@@ -125,9 +125,13 @@ export function ProjectRoom({
     mode: DocumentModalMode;
   } | null>(null);
 
-  const activeLink = links.find((l) => l.status === 'active') ?? null;
-  const statusPill = getHeaderStatusPill(project, links);
-  const unansweredCount = links.reduce(
+  const clarificationLinksOnly = links.filter(
+    (l) => l.linkType !== 'contract_approval',
+  );
+  const activeLink =
+    clarificationLinksOnly.find((l) => l.status === 'active') ?? null;
+  const statusPill = getHeaderStatusPill(project, clarificationLinksOnly);
+  const unansweredCount = clarificationLinksOnly.reduce(
     (sum, l) =>
       sum + l.questions.filter((q) => q.answerClarity !== 'confirmed').length,
     0,
@@ -351,13 +355,13 @@ export function ProjectRoom({
       setFeedback(
         data.workerStatus === 'completed'
           ? `Brief updated to v${data.project.currentVersion} from ${project.clientName}'s reply.`
-          : 'Reply saved — brief diff queued for automatic retry.',
+          : 'Reply saved — brief update queued and will retry automatically.',
       );
       return { ok: true };
     } catch {
       return {
         ok: false,
-        error: 'Network error while running diff worker.',
+        error: 'Network error while processing that client reply.',
       };
     } finally {
       setBusyAction(null);
@@ -417,8 +421,8 @@ export function ProjectRoom({
       router.refresh();
       setFeedback(
         payload.signatureAction === 'sign'
-          ? 'Document e-signed & sealed for PDF export.'
-          : 'Document updated & sealed.',
+          ? 'Document signed and ready for PDF export.'
+          : 'Document saved and verified.',
       );
       return { ok: true, updatedDoc };
     } catch {
@@ -491,6 +495,7 @@ export function ProjectRoom({
                   {teamMembers.map((member) => (
                     <option key={member.id} value={member.id}>
                       Lead: {member.displayName}
+                      {member.specialty ? ` (${member.specialty})` : ''}
                     </option>
                   ))}
                 </select>
@@ -642,7 +647,7 @@ export function ProjectRoom({
         <ProjectChatTab
           project={project}
           messages={messages}
-          links={links}
+          links={clarificationLinksOnly}
           documents={documentsList}
           sendingChat={sendingChat}
           busyAction={busyAction}
@@ -741,7 +746,7 @@ export function ProjectRoom({
       {activeTab === 'questions' && (
         <ProjectQuestionsTab
           project={project}
-          links={links}
+          links={clarificationLinksOnly}
           busyAction={busyAction}
           copiedLinkId={copiedLinkId}
           onCopyClientMessage={handleCopyClientMessage}
@@ -784,8 +789,12 @@ export function ProjectRoom({
 
       <DocumentEditorModal
         doc={docEditorState?.doc ?? null}
+        projectId={project.id}
         projectTitle={project.title}
         clientName={project.clientName}
+        items={items}
+        budgetText={project.budgetText}
+        deadlineText={project.deadlineText}
         initialMode={docEditorState?.mode ?? 'preview'}
         onClose={() => setDocEditorState(null)}
         onSaveDocument={handleSaveDocument}

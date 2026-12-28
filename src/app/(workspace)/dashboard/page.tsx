@@ -147,7 +147,10 @@ async function DashboardContent() {
     (project) => {
       const projectItems = items.filter((i) => i.projectId === project.id);
       const activeLink = links.find(
-        (l) => l.projectId === project.id && l.status === 'active',
+        (l) =>
+          l.projectId === project.id &&
+          l.status === 'active' &&
+          l.linkType !== 'contract_approval',
       );
       const activeQuestionCount = activeLink
         ? linkQuestions.filter((q) => q.linkId === activeLink.id).length
@@ -165,6 +168,7 @@ async function DashboardContent() {
         estimatedHoursMin: project.estimatedHoursMin,
         estimatedHoursMax: project.estimatedHoursMax,
         isCommitted: project.isCommitted,
+        leadMemberId: project.leadMemberId ?? null,
         confirmedCount: projectItems.filter((i) => i.status === 'confirmed')
           .length,
         unresolvedCount: projectItems.filter((i) => i.status !== 'confirmed')
@@ -185,11 +189,14 @@ async function DashboardContent() {
     title: t.title,
     status: t.status as DashboardTaskItem['status'],
     estimatedHours: t.estimatedHours,
+    assigneeMemberId: t.assigneeMemberId ?? null,
     dueDateIso: t.dueDate ? t.dueDate.toISOString() : null,
   }));
 
   const clientReplies: DashboardClientReply[] = links
-    .filter((l) => l.status === 'submitted')
+    .filter(
+      (l) => l.status === 'submitted' && l.linkType !== 'contract_approval',
+    )
     .map((l) => {
       const proj = projectById.get(l.projectId);
       const answers = linkQuestions
@@ -215,7 +222,7 @@ async function DashboardContent() {
   const renderedAtIso = renderedAtDate.toISOString();
 
   const overdueAlerts = buildOverdueDashboardAlerts(
-    links,
+    links.filter((l) => l.linkType !== 'contract_approval'),
     projectById,
     renderedAtDate.getTime(),
   );

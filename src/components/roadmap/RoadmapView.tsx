@@ -54,8 +54,8 @@ const ROADMAP_ITEMS: RoadmapMilestone[] = [
     desc: 'Refine payment milestones, revision limits, and scope clauses directly inside the document preview before exporting PDFs or sending to clients.',
     highlights: [],
     stages: [
-      { label: 'AI Agreement PDF export & reader drawer', state: 'done' },
-      { label: 'Direct inline editing of clauses & milestones', state: 'active' },
+      { label: 'AI Agreement PDF preview modal & export', state: 'done' },
+      { label: 'Split-pane Contract Studio & inline editing', state: 'done' },
       { label: 'Reusable scope & payment term presets', state: 'next' },
     ],
     icon: FileEdit,
@@ -167,7 +167,7 @@ const ROADMAP_ITEMS: RoadmapMilestone[] = [
     category: 'Core Workflow',
     desc: 'Share one-time clarification links that collect client answers without logins, update brief versions, and unblock tasks automatically.',
     highlights: [
-      'One-time cryptographically signed links',
+      'One-time verified client links',
       'Anti-vague reply verification',
       'Automatic task & version diff updates',
     ],
@@ -183,7 +183,7 @@ const ROADMAP_ITEMS: RoadmapMilestone[] = [
     highlights: [
       'Full-height interactive chat workspace',
       'Resizable floating questions review pad',
-      'Instant PDF generation & preview drawer',
+      'Centered PDF preview & Contract Studio',
     ],
     icon: Sparkles,
   },

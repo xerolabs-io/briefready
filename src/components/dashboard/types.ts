@@ -10,6 +10,7 @@ export interface DashboardProjectSummary {
   estimatedHoursMin: number | null;
   estimatedHoursMax: number | null;
   isCommitted: boolean;
+  leadMemberId?: string | null;
   confirmedCount: number;
   unresolvedCount: number;
   activeLinkToken: string | null;
@@ -38,6 +39,7 @@ export interface DashboardTaskItem {
   title: string;
   status: 'ready_to_start' | 'blocked_waiting_on_client' | 'done';
   estimatedHours: number;
+  assigneeMemberId?: string | null;
   dueDateIso: string | null;
 }
 

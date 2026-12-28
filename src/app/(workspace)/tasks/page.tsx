@@ -70,6 +70,7 @@ async function TasksContent() {
             projectId: clarificationLinks.projectId,
             token: clarificationLinks.token,
             status: clarificationLinks.status,
+            linkType: clarificationLinks.linkType,
           })
           .from(clarificationLinks)
           .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery)),
@@ -84,7 +85,11 @@ async function TasksContent() {
 
   const activeTokenByProject = new Map<string, string>();
   for (const link of activeLinks) {
-    if (link.status === 'active' && !activeTokenByProject.has(link.projectId)) {
+    if (
+      link.status === 'active' &&
+      link.linkType !== 'contract_approval' &&
+      !activeTokenByProject.has(link.projectId)
+    ) {
       activeTokenByProject.set(link.projectId, link.token);
     }
   }

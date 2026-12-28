@@ -18,6 +18,7 @@ import { useMemo, useState, type MouseEvent } from 'react';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
 import { DeleteProjectModal } from '@/components/project/DeleteProjectModal';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import type { AgencyCapacitySummary } from '@/lib/team/capacity';
 
 export interface ProjectCardItem {
   id: string;
@@ -43,6 +44,7 @@ export interface ProjectCardItem {
 interface ProjectsDirectoryProps {
   projects: ProjectCardItem[];
   renderedAtIso: string;
+  teamCapacity?: AgencyCapacitySummary | null;
 }
 
 function getInitials(name: string): string {
@@ -101,6 +103,7 @@ function getStatusPill(project: ProjectCardItem): {
 export function ProjectsDirectory({
   projects,
   renderedAtIso,
+  teamCapacity = null,
 }: ProjectsDirectoryProps) {
   const router = useRouter();
   const [modalOpen, setModalOpen] = useState(false);
@@ -543,6 +546,7 @@ export function ProjectsDirectory({
       {modalOpen && (
         <NewProjectModal
           open
+          teamCapacity={teamCapacity}
           onClose={() => setModalOpen(false)}
           onBatchComplete={(msg) => setNotice({ type: 'success', text: msg })}
         />

@@ -614,7 +614,7 @@ export function LandingHeroWorkbench({
                         strokeWidth={1.5}
                         aria-hidden="true"
                       />
-                      <span>Client submitted /q/ clarification link</span>
+                      <span>Client submitted clarification link</span>
                     </div>
                     <p className="text-[14px] leading-[1.55] text-[var(--t-text)]">
                       {presetMatch.v2ReplySummary}
@@ -744,7 +744,7 @@ export function LandingHeroWorkbench({
                             strokeWidth={1.5}
                             aria-hidden="true"
                           />
-                          <span>v2 After /q/ reply</span>
+                          <span>v2 After client reply</span>
                         </button>
                       </div>
                     )}
@@ -905,7 +905,7 @@ export function LandingHeroWorkbench({
                   <span>
                     {isResolvedPreview
                       ? 'Switch back to v1 Scan to inspect initial open risks'
-                      : 'Click "v2 After /q/ reply" above to see how client answers unblock tasks'}
+                      : 'Click "v2 After client reply" above to see how client answers unblock tasks'}
                   </span>
                 </div>
               )}

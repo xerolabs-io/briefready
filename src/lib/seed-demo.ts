@@ -115,6 +115,8 @@ export async function seedDemoWorkspaceProjects(
         displayName: 'You · Agency Lead',
         email: 'owner@demo.briefready.app',
         role: 'owner',
+        specialty: 'Agency Lead',
+        weeklyCapacityHours: 40,
         status: 'active',
         isSampleSeat: false,
       },
@@ -125,6 +127,8 @@ export async function seedDemoWorkspaceProjects(
         displayName: 'Ananya Rao',
         email: 'ananya@demo-studio.example',
         role: 'admin',
+        specialty: 'Designer',
+        weeklyCapacityHours: 32,
         status: 'active',
         isSampleSeat: true,
       },
@@ -135,6 +139,8 @@ export async function seedDemoWorkspaceProjects(
         displayName: 'Kabir Sen',
         email: 'kabir@demo-studio.example',
         role: 'member',
+        specialty: 'Developer',
+        weeklyCapacityHours: 24,
         status: 'active',
         isSampleSeat: true,
       },
@@ -581,7 +587,8 @@ export async function seedDemoWorkspaceProjects(
         title: 'Scaffold Next.js landing layout & waitlist section',
         status: 'ready_to_start',
         priority: 'high',
-        estimatedHours: 4,
+        assigneeMemberId: demoMemberId,
+        estimatedHours: 14,
         dueDate: daysFromNow(3),
         notes: 'Use existing Tailwind Bento tokens; keep waitlist email capture lightweight until PostHog event taxonomy is finalized.',
         checklistJson: [
@@ -599,7 +606,8 @@ export async function seedDemoWorkspaceProjects(
         title: 'Finalize pricing section & PostHog funnel events (waiting on client)',
         status: 'blocked_waiting_on_client',
         priority: 'normal',
-        estimatedHours: 4,
+        assigneeMemberId: demoMemberId,
+        estimatedHours: 12,
         dueDate: daysFromNow(5),
         notes: 'Blocked until Elena confirms final tier prices and copy ownership via her clarification link.',
         checklistJson: [
@@ -997,10 +1005,48 @@ export async function seedDemoWorkspaceProjects(
 
     await tx.insert(projectMessages).values(seedMessages);
 
+    const p3Deliverables = [
+      {
+        id: 'p3-del-1',
+        title: 'Shopify Checkout Extension CWV audit & JS payload trim',
+        included: true,
+      },
+      {
+        id: 'p3-del-2',
+        title: 'Mobile checkout LCP optimization (4.2s down under 2.2s)',
+        included: true,
+      },
+      {
+        id: 'p3-del-3',
+        title: 'Before/after Lighthouse & Web Vitals verification report',
+        included: true,
+      },
+    ];
+    const p3Milestones = [
+      {
+        id: 'p3-ms-1',
+        title: 'Kickoff Deposit (50%)',
+        dueTrigger: 'Due upon client sign-off of this scope contract',
+        amountLabel: '$600',
+      },
+      {
+        id: 'p3-ms-2',
+        title: 'Final Launch & CWV Sign-Off (50%)',
+        dueTrigger: 'By Jan 12 promo newsletter handoff',
+        amountLabel: '$600',
+      },
+    ];
+    const p3ContractLinkId = newId();
+    const p3ContractToken = newClarificationToken();
+    const p3ContractIntro =
+      'Hi Marcus — all clarifications are locked in! Review the final deliverables, milestone schedule, and terms below, then sign to lock project scope.';
+
     const encDocFields = encryptProjectDocumentFields(p3DocId, p3Id, {
       title: p3DocTitle,
       subtitle: p3DocSubtitle,
       sectionsJson: p3DocSections,
+      deliverablesJson: p3Deliverables,
+      milestonesJson: p3Milestones,
       disclaimer: p3DocDisclaimer,
     });
 
@@ -1012,7 +1058,10 @@ export async function seedDemoWorkspaceProjects(
       title: encDocFields.title,
       subtitle: encDocFields.subtitle,
       sectionsJson: encDocFields.sectionsJson as typeof p3DocSections,
+      deliverablesJson: encDocFields.deliverablesJson as typeof p3Deliverables,
+      milestonesJson: encDocFields.milestonesJson as typeof p3Milestones,
       disclaimer: encDocFields.disclaimer,
+      clientApprovalToken: p3ContractToken,
       integritySig: signProjectDocument({
         workspaceId,
         projectId: p3Id,
@@ -1020,10 +1069,35 @@ export async function seedDemoWorkspaceProjects(
         title: p3DocTitle,
         subtitle: p3DocSubtitle,
         sectionsJson: p3DocSections,
+        deliverablesJson: p3Deliverables,
+        milestonesJson: p3Milestones,
         disclaimer: p3DocDisclaimer,
       }),
       createdAt: minutesAgo(34),
       updatedAt: minutesAgo(34),
+    });
+
+    await tx.insert(clarificationLinks).values({
+      id: p3ContractLinkId,
+      projectId: p3Id,
+      linkType: 'contract_approval',
+      documentId: p3DocId,
+      token: p3ContractToken,
+      roundNumber: 1,
+      status: 'active',
+      activatedAt: minutesAgo(34),
+      ...encryptClarificationLinkFields(p3ContractLinkId, p3Id, {
+        introMessage: p3ContractIntro,
+      }),
+      integritySig: signClarificationLink({
+        id: p3ContractLinkId,
+        projectId: p3Id,
+        token: p3ContractToken,
+        roundNumber: 1,
+        introMessage: p3ContractIntro,
+      }),
+      expiresAt: daysFromNow(7),
+      createdAt: minutesAgo(34),
     });
 
     await tx.insert(activityEvents).values([

@@ -188,7 +188,7 @@ export function PlanCardsGrid({
                         </span>
                         {feature.upcoming && (
                           <span className="home-font-mono shrink-0 rounded-md border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-1.5 py-0.5 text-[10.5px] text-[var(--t-text-muted)]">
-                            Round 3
+                            Upcoming
                           </span>
                         )}
                       </li>

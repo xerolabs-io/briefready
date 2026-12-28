@@ -222,6 +222,8 @@ export function processLegacySealedDocumentForBackfill(
     title: row.title,
     subtitle: row.subtitle,
     sectionsJson: row.sectionsJson,
+    deliverablesJson: row.deliverablesJson,
+    milestonesJson: row.milestonesJson,
     disclaimer: row.disclaimer,
   });
 
@@ -235,6 +237,12 @@ export function processLegacySealedDocumentForBackfill(
         title: plain.title,
         subtitle: plain.subtitle,
         sectionsJson: plain.sectionsJson,
+        deliverablesJson: Array.isArray(plain.deliverablesJson)
+          ? plain.deliverablesJson
+          : [],
+        milestonesJson: Array.isArray(plain.milestonesJson)
+          ? plain.milestonesJson
+          : [],
         disclaimer: plain.disclaimer,
       }),
     (sig) =>
@@ -245,6 +253,12 @@ export function processLegacySealedDocumentForBackfill(
         title: plain.title,
         subtitle: plain.subtitle,
         sectionsJson: plain.sectionsJson,
+        deliverablesJson: Array.isArray(plain.deliverablesJson)
+          ? plain.deliverablesJson
+          : [],
+        milestonesJson: Array.isArray(plain.milestonesJson)
+          ? plain.milestonesJson
+          : [],
         disclaimer: plain.disclaimer,
         integritySig: sig,
       }),
@@ -254,6 +268,12 @@ export function processLegacySealedDocumentForBackfill(
     title: plain.title,
     subtitle: plain.subtitle,
     sectionsJson: plain.sectionsJson,
+    deliverablesJson: Array.isArray(plain.deliverablesJson)
+      ? plain.deliverablesJson
+      : [],
+    milestonesJson: Array.isArray(plain.milestonesJson)
+      ? plain.milestonesJson
+      : [],
     disclaimer: plain.disclaimer,
   });
 
@@ -262,6 +282,8 @@ export function processLegacySealedDocumentForBackfill(
       title: enc.title,
       subtitle: enc.subtitle,
       sectionsJson: enc.sectionsJson as DocumentSection[],
+      deliverablesJson: enc.deliverablesJson as typeof row.deliverablesJson,
+      milestonesJson: enc.milestonesJson as typeof row.milestonesJson,
       disclaimer: enc.disclaimer,
       integritySig: seal.integritySig,
     },

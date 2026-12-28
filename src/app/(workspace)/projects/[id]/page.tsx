@@ -254,6 +254,11 @@ async function ProjectDetailContent({ id }: { id: string }) {
         }))}
         initialLinks={links.map((l) => ({
           id: l.id,
+          linkType:
+            l.linkType === 'contract_approval'
+              ? 'contract_approval'
+              : 'clarification',
+          documentId: l.documentId ?? null,
           token: l.token,
           roundNumber: l.roundNumber,
           status: l.status,
@@ -299,11 +304,24 @@ async function ProjectDetailContent({ id }: { id: string }) {
             title: annotated.title,
             subtitle: annotated.subtitle,
             sectionsJson: annotated.sectionsJson,
+            deliverablesJson: Array.isArray(annotated.deliverablesJson)
+              ? annotated.deliverablesJson
+              : [],
+            milestonesJson: Array.isArray(annotated.milestonesJson)
+              ? annotated.milestonesJson
+              : [],
             disclaimer: annotated.disclaimer,
             signatureDataUrl: annotated.signatureDataUrl ?? null,
             signedByName: annotated.signedByName ?? null,
             signedByRole: annotated.signedByRole ?? null,
             signedAt: annotated.signedAt ? annotated.signedAt.toISOString() : null,
+            clientSignatureDataUrl: annotated.clientSignatureDataUrl ?? null,
+            clientSignedByName: annotated.clientSignedByName ?? null,
+            clientSignedAt: annotated.clientSignedAt
+              ? annotated.clientSignedAt.toISOString()
+              : null,
+            clientApprovalToken: d.clientApprovalToken ?? null,
+            isScopeLocked: Boolean(d.isScopeLocked),
             integrityStatus: annotated.integrityStatus,
             createdAt: d.createdAt.toISOString(),
           };

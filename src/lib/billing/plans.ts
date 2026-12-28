@@ -36,7 +36,7 @@ export const PLAN_CATALOG: readonly PlanDefinition[] = [
     features: [
       { label: 'Active client briefs & scope workspace' },
       { label: 'Hybrid AI & verbatim quote receipts' },
-      { label: 'One-time /q/<token> clarification links' },
+      { label: 'One-time client clarification links' },
       { label: 'List & Kanban tasks + Workspace Notes' },
     ],
     ctaLabel: 'Start free',
@@ -65,7 +65,7 @@ export const PLAN_CATALOG: readonly PlanDefinition[] = [
   {
     id: 'studio',
     name: 'Studio',
-    badge: 'Round 3',
+    badge: 'Teams',
     monthlyCents: 1200,
     annualMonthlyEquivalentCents: 1000,
     annualBilledCents: 12000,

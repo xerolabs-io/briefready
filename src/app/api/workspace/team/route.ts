@@ -24,6 +24,7 @@ import {
 import {
   canChangeMemberRole,
   canManageInvites,
+  canManageWorkspaceSettings,
   canRemoveMember,
   normalizeWorkspaceRole,
 } from '@/lib/team/rbac';
@@ -42,6 +43,12 @@ const teamActionSchema = z.discriminatedUnion('action', [
     action: z.literal('update_role'),
     memberId: z.string().uuid(),
     role: z.enum(INVITE_ROLES),
+  }),
+  z.object({
+    action: z.literal('update_member_capacity'),
+    memberId: z.string().uuid(),
+    weeklyCapacityHours: z.number().int().min(1).max(168),
+    specialty: z.string().trim().max(60).nullable().optional(),
   }),
   z.object({
     action: z.literal('remove_member'),
@@ -259,6 +266,49 @@ export async function POST(request: Request) {
     await db
       .update(workspaceMembers)
       .set({ role: data.role, updatedAt: new Date() })
+      .where(eq(workspaceMembers.id, target.id));
+  } else if (data.action === 'update_member_capacity') {
+    if (!canManageWorkspaceSettings(ctx.role)) {
+      return withRateLimitHeaders(
+        NextResponse.json(
+          {
+            error:
+              'Only workspace owners or admins can adjust teammate capacity.',
+          },
+          { status: 403 },
+        ),
+        rateLimit,
+      );
+    }
+
+    const [target] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.id, data.memberId),
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.status, 'active'),
+        ),
+      )
+      .limit(1);
+
+    if (!target) {
+      return withRateLimitHeaders(
+        NextResponse.json({ error: 'Member not found.' }, { status: 404 }),
+        rateLimit,
+      );
+    }
+
+    await db
+      .update(workspaceMembers)
+      .set({
+        weeklyCapacityHours: data.weeklyCapacityHours,
+        ...(data.specialty !== undefined
+          ? { specialty: data.specialty?.trim() || null }
+          : {}),
+        updatedAt: new Date(),
+      })
       .where(eq(workspaceMembers.id, target.id));
   } else if (data.action === 'remove_member') {
     const [target] = await db

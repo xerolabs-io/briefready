@@ -1,8 +1,13 @@
-import { desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { getDb } from '@/db';
-import { briefItems, clarificationLinks, projects } from '@/db/schema';
+import {
+  briefItems,
+  clarificationLinks,
+  projects,
+  workspaceMembers,
+} from '@/db/schema';
 import { createAnalyzedProject } from '@/lib/projects/create-project';
 import { filterDecryptedProjects } from '@/lib/projects/search';
 import { requireSecuredWorkspaceRequest } from '@/lib/security/api-guard';
@@ -20,6 +25,7 @@ const createProjectSchema = z.object({
     .max(8000, 'Message is too long (max 8000 characters).'),
   clientName: z.string().trim().max(100).optional(),
   title: z.string().trim().max(120).optional(),
+  leadMemberId: z.string().uuid().nullable().optional(),
 });
 
 export async function GET(request: NextRequest) {
@@ -124,11 +130,38 @@ export async function POST(request: Request) {
     );
   }
 
+  let validatedLeadMemberId: string | null = null;
+  if (parsed.data.leadMemberId) {
+    const db = getDb();
+    const [member] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.id, parsed.data.leadMemberId),
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.status, 'active'),
+        ),
+      )
+      .limit(1);
+    if (!member) {
+      return withRateLimitHeaders(
+        Response.json(
+          { error: 'Selected project lead is not an active workspace member.' },
+          { status: 400 },
+        ),
+        rateLimit,
+      );
+    }
+    validatedLeadMemberId = member.id;
+  }
+
   const result = await createAnalyzedProject({
     workspaceId: ctx.workspace.id,
     rawMessage: parsed.data.rawMessage,
     clientName: parsed.data.clientName,
     title: parsed.data.title,
+    leadMemberId: validatedLeadMemberId,
     sourceChannel: 'paste',
   });
 

@@ -20,6 +20,10 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { MarkdownMessage } from '@/components/project/MarkdownMessage';
+import {
+  formatMemberLoadLabel,
+  type AgencyCapacitySummary,
+} from '@/lib/team/capacity';
 import type { SerializedTeamMember } from '@/lib/team/members';
 import type {
   TaskChecklistItem,
@@ -33,6 +37,7 @@ interface TaskDetailDrawerProps {
   task: WorkspaceTaskRow | null;
   projects: TaskProjectOption[];
   teamMembers?: SerializedTeamMember[];
+  teamCapacity?: AgencyCapacitySummary | null;
   onClose: () => void;
   onPatchTask: (
     taskId: string,
@@ -69,6 +74,7 @@ export function TaskDetailDrawer({
   task,
   projects,
   teamMembers = [],
+  teamCapacity = null,
   onClose,
   onPatchTask,
   onDeleteTask,
@@ -398,11 +404,18 @@ export function TaskDetailDrawer({
                   className="w-full max-w-[300px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-[13px]"
                 >
                   <option value="">Unassigned</option>
-                  {teamMembers.map((member) => (
-                    <option key={member.id} value={member.id}>
-                      {member.displayName} ({member.role})
-                    </option>
-                  ))}
+                  {teamMembers.map((member) => {
+                    const snap = teamCapacity?.members.find(
+                      (m) => m.memberId === member.id,
+                    );
+                    return (
+                      <option key={member.id} value={member.id}>
+                        {snap
+                          ? formatMemberLoadLabel(snap)
+                          : `${member.displayName} (${member.role})`}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             )}

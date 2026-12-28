@@ -387,8 +387,8 @@ export function PrivacyPolicyView() {
                 signing secrets.
               </li>
               <li>
-                Workspace-scoped access checks and cryptographic tokens for
-                client clarification links.
+                Workspace-scoped access controls and one-time links for client
+                clarification workflows.
               </li>
               <li>
                 Validating submitted inputs, API payloads, and structured AI

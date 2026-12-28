@@ -445,6 +445,7 @@ export function ProjectChatTab({
                     {artifact && (
                       <ArtifactCard
                         artifact={artifact}
+                        projectId={project.id}
                         projectTitle={project.title}
                         clientName={project.clientName}
                         integrityStatus={

@@ -395,8 +395,8 @@ function BillingCheckoutDialogInner({
                   Sandbox Test Card Checkout
                 </div>
                 <p className="mt-1">
-                  Updates your workspace subscription in Postgres and creates an
-                  HMAC-signed PDF bill without real bank charges.
+                  Updates your workspace subscription and generates a verified PDF
+                  receipt without real bank charges.
                 </p>
               </div>
             </div>

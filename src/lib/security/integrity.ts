@@ -1,5 +1,11 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import type { BriefDiff, BriefSnapshot, DocumentSection } from '@/db/schema';
+import type {
+  BriefDiff,
+  BriefSnapshot,
+  ContractDeliverable,
+  DocumentSection,
+  PaymentMilestone,
+} from '@/db/schema';
 
 export type IntegrityStatus = 'verified' | 'tampered' | 'unsealed';
 
@@ -109,11 +115,17 @@ export interface ProjectDocumentSealInput {
   title: string;
   subtitle: string | null;
   sectionsJson: DocumentSection[];
+  deliverablesJson?: ContractDeliverable[];
+  milestonesJson?: PaymentMilestone[];
   disclaimer: string | null;
   signedByName?: string | null;
   signedByRole?: string | null;
   signedAtIso?: string | null;
   signatureHash?: string | null;
+  clientSignedByName?: string | null;
+  clientSignedAtIso?: string | null;
+  clientSignatureHash?: string | null;
+  isScopeLocked?: boolean;
 }
 
 export function computeSignatureDigest(
@@ -125,7 +137,7 @@ export function computeSignatureDigest(
 }
 
 function buildDocumentSealPayload(input: ProjectDocumentSealInput) {
-  const base = {
+  const payload: Record<string, unknown> = {
     workspaceId: input.workspaceId,
     projectId: input.projectId,
     docType: input.docType,
@@ -134,16 +146,27 @@ function buildDocumentSealPayload(input: ProjectDocumentSealInput) {
     sectionsJson: input.sectionsJson,
     disclaimer: input.disclaimer ?? null,
   };
-  if (!input.signedAtIso) {
-    return base;
+  if (input.deliverablesJson && input.deliverablesJson.length > 0) {
+    payload.deliverablesJson = input.deliverablesJson;
   }
-  return {
-    ...base,
-    signedByName: input.signedByName ?? null,
-    signedByRole: input.signedByRole ?? null,
-    signedAtIso: input.signedAtIso,
-    signatureHash: input.signatureHash ?? null,
-  };
+  if (input.milestonesJson && input.milestonesJson.length > 0) {
+    payload.milestonesJson = input.milestonesJson;
+  }
+  if (input.signedAtIso) {
+    payload.signedByName = input.signedByName ?? null;
+    payload.signedByRole = input.signedByRole ?? null;
+    payload.signedAtIso = input.signedAtIso;
+    payload.signatureHash = input.signatureHash ?? null;
+  }
+  if (input.clientSignedAtIso) {
+    payload.clientSignedByName = input.clientSignedByName ?? null;
+    payload.clientSignedAtIso = input.clientSignedAtIso;
+    payload.clientSignatureHash = input.clientSignatureHash ?? null;
+  }
+  if (input.isScopeLocked) {
+    payload.isScopeLocked = true;
+  }
+  return payload;
 }
 
 export function signProjectDocument(input: ProjectDocumentSealInput): string {

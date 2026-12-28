@@ -6,6 +6,8 @@ import {
   activityEvents,
   clarificationLinks,
   clarificationQuestions,
+  projectDocuments,
+  projectMessages,
   projects,
 } from '@/db/schema';
 import {
@@ -14,6 +16,11 @@ import {
   loadPublicClarificationLink,
 } from '@/lib/clarification/load-link';
 import { newId } from '@/lib/ids';
+import {
+  computeSignatureDigest,
+  signProjectDocument,
+  verifyProjectDocument,
+} from '@/lib/security/integrity';
 import {
   checkRateLimit,
   PORTAL_TOKEN_POOL,
@@ -28,9 +35,12 @@ import {
 } from '@/lib/security/request-guard';
 import {
   decryptClarificationLinkFields,
+  decryptProjectDocumentRow,
   decryptProjectFields,
   encryptClarificationLinkFields,
   encryptClarificationQuestionFields,
+  encryptProjectDocumentFields,
+  encryptProjectMessageFields,
 } from '@/lib/security/project-crypto';
 import { enqueueWorkerJob } from '@/lib/worker-queue';
 import { processClaimedWorkerJobById } from '@/lib/worker-runner';
@@ -48,6 +58,24 @@ const submitAnswersSchema = z.object({
       }),
     )
     .min(1),
+  clientNote: z.string().trim().max(2000).optional(),
+});
+
+const submitContractApprovalSchema = z.object({
+  action: z.literal('approve_contract'),
+  clientSignedByName: z
+    .string()
+    .trim()
+    .min(2, 'Enter your full legal name to sign.')
+    .max(120),
+  clientSignatureDataUrl: z
+    .string()
+    .max(150_000, 'Signature image is too large.')
+    .regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/, 'Draw or type a valid signature.'),
+  acceptedDeliverableIds: z.array(z.string().min(1)).max(40).optional(),
+  consentConfirmed: z.literal(true, {
+    message: 'Please confirm that you agree to the scope and milestones.',
+  }),
   clientNote: z.string().trim().max(2000).optional(),
 });
 
@@ -138,24 +166,15 @@ export async function POST(
     });
     if (!tokLimit.allowed) return rateLimitExceededResponse(tokLimit);
 
-    const { parsed: rawBody } = await readBoundedJsonBody(request, 32 * 1024);
-    const parsed = submitAnswersSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      return Response.json(
-        {
-          error:
-            parsed.error.issues[0]?.message ??
-            'Please answer every question before submitting.',
-        },
-        { status: 400 },
-      );
-    }
+    const { parsed: rawBody } = await readBoundedJsonBody(request, 200 * 1024);
 
     const db = getDb();
     const [rawLinkRow] = await db
       .select({
         id: clarificationLinks.id,
         projectId: clarificationLinks.projectId,
+        linkType: clarificationLinks.linkType,
+        documentId: clarificationLinks.documentId,
         token: clarificationLinks.token,
         roundNumber: clarificationLinks.roundNumber,
         status: clarificationLinks.status,
@@ -164,6 +183,7 @@ export async function POST(
         expiresAt: clarificationLinks.expiresAt,
         workspaceId: projects.workspaceId,
         clientName: projects.clientName,
+        triageStatus: projects.triageStatus,
       })
       .from(clarificationLinks)
       .innerJoin(projects, eq(clarificationLinks.projectId, projects.id))
@@ -223,8 +243,228 @@ export async function POST(
           .where(eq(clarificationLinks.id, linkRow.id));
       }
       return Response.json(
-        { error: 'This clarification link has expired.' },
+        { error: 'This link has expired.' },
         { status: 410 },
+      );
+    }
+
+    if (rawLinkRow.linkType === 'contract_approval') {
+      const approvalParsed = submitContractApprovalSchema.safeParse(rawBody);
+      if (!approvalParsed.success) {
+        return Response.json(
+          {
+            error:
+              approvalParsed.error.issues[0]?.message ??
+              'Please sign and confirm acceptance before locking scope.',
+          },
+          { status: 400 },
+        );
+      }
+      if (!rawLinkRow.documentId) {
+        return Response.json(
+          { error: 'Linked scope contract was not found.' },
+          { status: 404 },
+        );
+      }
+
+      const approvalData = approvalParsed.data;
+      const cleanNote = approvalData.clientNote?.trim() || null;
+
+      try {
+        await db.transaction(async (tx) => {
+          const encLinkPatch = encryptClarificationLinkFields(
+            linkRow.id,
+            linkRow.projectId,
+            { clientNote: cleanNote },
+          );
+          const claimed = await tx
+            .update(clarificationLinks)
+            .set({
+              status: 'submitted',
+              clientNote: encLinkPatch.clientNote ?? null,
+              submittedAt: now,
+            })
+            .where(
+              and(
+                eq(clarificationLinks.id, linkRow.id),
+                eq(clarificationLinks.status, 'active'),
+              ),
+            )
+            .returning({ id: clarificationLinks.id });
+
+          if (claimed.length === 0) {
+            throw new AlreadySubmittedError();
+          }
+
+          const [rawDoc] = await tx
+            .select()
+            .from(projectDocuments)
+            .where(
+              and(
+                eq(projectDocuments.id, rawLinkRow.documentId!),
+                eq(projectDocuments.projectId, linkRow.projectId),
+              ),
+            )
+            .limit(1);
+
+          if (!rawDoc) {
+            throw new Error('Contract document not found');
+          }
+          const existingDoc = decryptProjectDocumentRow(rawDoc);
+
+          const existingSealStatus = verifyProjectDocument({
+            workspaceId: existingDoc.workspaceId,
+            projectId: existingDoc.projectId,
+            docType: existingDoc.docType,
+            title: existingDoc.title,
+            subtitle: existingDoc.subtitle,
+            sectionsJson: existingDoc.sectionsJson,
+            deliverablesJson: existingDoc.deliverablesJson,
+            milestonesJson: existingDoc.milestonesJson,
+            disclaimer: existingDoc.disclaimer,
+            signedByName: existingDoc.signedByName ?? null,
+            signedByRole: existingDoc.signedByRole ?? null,
+            signedAtIso: existingDoc.signedAt
+              ? existingDoc.signedAt.toISOString()
+              : null,
+            signatureHash: existingDoc.signedAt
+              ? computeSignatureDigest(existingDoc.signatureDataUrl)
+              : null,
+            integritySig: existingDoc.integritySig,
+          });
+
+          if (existingSealStatus === 'tampered') {
+            throw new Error('Contract integrity verification failed.');
+          }
+
+          const acceptedSet = approvalData.acceptedDeliverableIds
+            ? new Set(approvalData.acceptedDeliverableIds)
+            : null;
+          const nextDeliverables = (existingDoc.deliverablesJson ?? []).map(
+            (d) =>
+              acceptedSet
+                ? { ...d, included: acceptedSet.has(d.id) }
+                : d,
+          );
+
+          const freelancerSignedAtIso = existingDoc.signedAt
+            ? existingDoc.signedAt.toISOString()
+            : null;
+          const clientSignedAtIso = now.toISOString();
+
+          const sealedSig = signProjectDocument({
+            workspaceId: existingDoc.workspaceId,
+            projectId: existingDoc.projectId,
+            docType: existingDoc.docType,
+            title: existingDoc.title,
+            subtitle: existingDoc.subtitle,
+            sectionsJson: existingDoc.sectionsJson,
+            deliverablesJson: nextDeliverables,
+            milestonesJson: existingDoc.milestonesJson,
+            disclaimer: existingDoc.disclaimer,
+            signedByName: existingDoc.signedByName ?? null,
+            signedByRole: existingDoc.signedByRole ?? null,
+            signedAtIso: freelancerSignedAtIso,
+            signatureHash: freelancerSignedAtIso
+              ? computeSignatureDigest(existingDoc.signatureDataUrl)
+              : null,
+            clientSignedByName: approvalData.clientSignedByName,
+            clientSignedAtIso,
+            clientSignatureHash: computeSignatureDigest(
+              approvalData.clientSignatureDataUrl,
+            ),
+            isScopeLocked: true,
+          });
+
+          const encDocPatch = encryptProjectDocumentFields(
+            existingDoc.id,
+            existingDoc.projectId,
+            {
+              deliverablesJson: nextDeliverables,
+              clientSignatureDataUrl: approvalData.clientSignatureDataUrl,
+              clientSignedByName: approvalData.clientSignedByName,
+            },
+          );
+
+          await tx
+            .update(projectDocuments)
+            .set({
+              deliverablesJson:
+                encDocPatch.deliverablesJson as typeof existingDoc.deliverablesJson,
+              clientSignatureDataUrl: encDocPatch.clientSignatureDataUrl,
+              clientSignedByName: encDocPatch.clientSignedByName,
+              clientSignedAt: now,
+              isScopeLocked: true,
+              integritySig: sealedSig,
+              updatedAt: now,
+            })
+            .where(eq(projectDocuments.id, existingDoc.id));
+
+          if (rawLinkRow.triageStatus === 'needs_reply') {
+            await tx
+              .update(projects)
+              .set({ triageStatus: 'ready_to_build', updatedAt: now })
+              .where(eq(projects.id, linkRow.projectId));
+          }
+
+          await tx.insert(activityEvents).values({
+            id: newId(),
+            workspaceId: linkRow.workspaceId,
+            projectId: linkRow.projectId,
+            eventType: 'scope_committed',
+            title: `${approvalData.clientSignedByName} signed & locked scope contract`,
+            detail: `${existingDoc.title} · Deliverables & milestones locked`,
+            createdAt: now,
+          });
+
+          const msgId = newId();
+          const summaryMsg = `**${approvalData.clientSignedByName}** reviewed, e-signed, and locked **"${existingDoc.title}"** (${nextDeliverables.filter((d) => d.included).length} deliverables, ${(existingDoc.milestonesJson ?? []).length} payment milestones).${cleanNote ? `\n\n> "${cleanNote}"` : ''}`;
+          await tx.insert(projectMessages).values({
+            id: msgId,
+            projectId: linkRow.projectId,
+            role: 'assistant',
+            messageKind: 'client_reply_summary',
+            ...encryptProjectMessageFields(msgId, linkRow.projectId, {
+              content: summaryMsg,
+              metadataJson: {
+                kind: 'contract_signed_and_locked',
+                documentId: existingDoc.id,
+                clientSignedByName: approvalData.clientSignedByName,
+                clientSignedAtIso,
+              },
+            }),
+            createdAt: now,
+          });
+        });
+      } catch (error) {
+        if (error instanceof AlreadySubmittedError) {
+          return Response.json(
+            { error: 'This scope contract has already been signed and locked.' },
+            { status: 409 },
+          );
+        }
+        throw error;
+      }
+
+      const refreshed = await loadPublicClarificationLink(cleanToken);
+      return withRateLimitHeaders(
+        Response.json({
+          submitted: true,
+          link: refreshed.state !== 'not_found' ? refreshed.data : null,
+        }),
+        tokLimit,
+      );
+    }
+
+    const parsed = submitAnswersSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return Response.json(
+        {
+          error:
+            parsed.error.issues[0]?.message ??
+            'Please answer every question before submitting.',
+        },
+        { status: 400 },
       );
     }
 

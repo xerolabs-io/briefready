@@ -22,7 +22,7 @@ interface WorkflowStep {
 const SAFEGUARDS = [
   { label: 'Verbatim quote receipts', icon: Quote },
   { label: 'Zero silent assumptions', icon: ShieldCheck },
-  { label: 'One-time /q/ client links', icon: Link2 },
+  { label: 'One-time client links', icon: Link2 },
   { label: 'Capacity-linked tasks', icon: CheckSquare },
 ];
 
@@ -47,12 +47,12 @@ const WORKFLOW_STEPS: WorkflowStep[] = [
   },
   {
     num: '03',
-    title: 'Send /q/ link',
+    title: 'Send client link',
     summary:
       'Approve focused questions and send a one-time link with no client login required.',
     detailLabel: 'Client link guard',
     detailText:
-      '7-day signed token stays hidden until you click Approve & Generate Link.',
+      'The 7-day private link stays inactive until you click Approve & Generate Link.',
   },
   {
     num: '04',

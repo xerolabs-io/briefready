@@ -226,8 +226,8 @@ function PasteClientReplyInner({
                     className="h-4 w-4 rounded border-[var(--t-control-border)] accent-[var(--t-accent)]"
                   />
                   <span>
-                    Mark Round {targetLink.roundNumber} /q/ link as answered
-                    &amp; close it
+                    Mark Round {targetLink.roundNumber} clarification link as
+                    answered &amp; close it
                   </span>
                 </label>
               )}

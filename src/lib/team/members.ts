@@ -11,6 +11,8 @@ export interface SerializedTeamMember {
   displayName: string;
   email: string | null;
   role: WorkspaceRole;
+  specialty: string | null;
+  weeklyCapacityHours: number;
   isSampleSeat: boolean;
   createdAtIso: string;
 }
@@ -49,6 +51,8 @@ export async function loadActiveTeamMembers(
     displayName: row.displayName,
     email: row.email,
     role: normalizeWorkspaceRole(row.role),
+    specialty: row.specialty ?? null,
+    weeklyCapacityHours: row.weeklyCapacityHours ?? 40,
     isSampleSeat: row.isSampleSeat,
     createdAtIso: row.createdAt.toISOString(),
   }));

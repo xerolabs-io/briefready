@@ -13,6 +13,7 @@ import {
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { ContractApprovalPortalView } from '@/components/q/ContractApprovalPortalView';
 import type { PublicClarificationData } from '@/lib/clarification/load-link';
 
 interface ClientClarificationPortalProps {
@@ -152,7 +153,9 @@ export function ClientClarificationPortal({
                 BriefReady
               </span>
               <span className="block font-mono text-[10.5px] uppercase tracking-wider text-muted">
-                Client Clarification
+                {data?.linkType === 'contract_approval'
+                  ? 'Contract Approval'
+                  : 'Client Clarification'}
               </span>
             </div>
           </div>
@@ -204,8 +207,24 @@ export function ClientClarificationPortal({
           </main>
         )}
 
-        {/* Active Questionnaire State */}
-        {currentState === 'active' && data && (
+        {/* Contract Approval & E-Sign Flow */}
+        {(currentState === 'active' || currentState === 'submitted') &&
+        data?.linkType === 'contract_approval' &&
+        data.contractDocument ? (
+          <ContractApprovalPortalView
+            state={currentState}
+            data={data}
+            contract={data.contractDocument}
+            onApproved={(updated) => {
+              setData(updated);
+              setCurrentState('submitted');
+            }}
+            onExpired={() => setCurrentState('expired')}
+          />
+        ) : (
+          <>
+            {/* Active Questionnaire State */}
+            {currentState === 'active' && data && (
           <main className="animate-fade-in space-y-5">
             <section className="bento-card rounded-[28px] p-6 sm:p-8">
               <div className="flex flex-wrap items-center gap-2">
@@ -488,6 +507,8 @@ export function ClientClarificationPortal({
               )}
             </section>
           </main>
+        )}
+          </>
         )}
 
         <footer className="pb-4 text-center text-[12.5px] text-muted">

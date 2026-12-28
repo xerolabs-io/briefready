@@ -137,6 +137,28 @@ const documentEditPatchSchema = z.object({
     )
     .min(1, 'Keep at least one section in the document.')
     .max(15),
+  deliverables: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
+        title: z.string().trim().min(1, 'Deliverable title cannot be empty.').max(240),
+        included: z.boolean(),
+      }),
+    )
+    .max(40)
+    .optional(),
+  milestones: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
+        title: z.string().trim().min(1, 'Milestone title cannot be empty.').max(140),
+        dueTrigger: z.string().trim().min(1, 'Milestone trigger cannot be empty.').max(200),
+        amountLabel: z.string().trim().min(1, 'Milestone amount cannot be empty.').max(80),
+      }),
+    )
+    .max(20)
+    .optional(),
+  publishApprovalLink: z.boolean().optional().default(false),
   signatureAction: z.enum(['keep', 'sign', 'clear']).optional().default('keep'),
   signatureDataUrl: z
     .string()
@@ -491,6 +513,9 @@ export async function PATCH(
       subtitle,
       disclaimer,
       sections,
+      deliverables,
+      milestones,
+      publishApprovalLink,
       signatureAction,
       signatureDataUrl,
       signedByName,
@@ -513,6 +538,16 @@ export async function PATCH(
       return Response.json({ error: 'Document not found' }, { status: 404 });
     }
     const existingDoc = decryptProjectDocumentRow(rawDoc);
+
+    if (existingDoc.isScopeLocked) {
+      return Response.json(
+        {
+          error:
+            'This scope contract has been signed and locked by the client and cannot be edited.',
+        },
+        { status: 409 },
+      );
+    }
 
     const now = new Date();
     let nextSigDataUrl = existingDoc.signatureDataUrl ?? null;
@@ -545,8 +580,29 @@ export async function PATCH(
       body: sec.body,
       ...(sec.bullets && sec.bullets.length > 0 ? { bullets: sec.bullets } : {}),
     }));
+    const normalizedDeliverables =
+      deliverables !== undefined
+        ? deliverables.map((d) => ({
+            id: d.id,
+            title: d.title,
+            included: d.included,
+          }))
+        : (existingDoc.deliverablesJson ?? []);
+    const normalizedMilestones =
+      milestones !== undefined
+        ? milestones.map((m) => ({
+            id: m.id,
+            title: m.title,
+            dueTrigger: m.dueTrigger,
+            amountLabel: m.amountLabel,
+          }))
+        : (existingDoc.milestonesJson ?? []);
 
     const signedAtIso = nextSignedAt ? nextSignedAt.toISOString() : null;
+    const clientSignedAtIso = existingDoc.clientSignedAt
+      ? existingDoc.clientSignedAt.toISOString()
+      : null;
+
     const integritySig = signProjectDocument({
       workspaceId: workspaceCtx.workspace.id,
       projectId: id,
@@ -554,6 +610,8 @@ export async function PATCH(
       title,
       subtitle: cleanSubtitle,
       sectionsJson: normalizedSections,
+      deliverablesJson: normalizedDeliverables,
+      milestonesJson: normalizedMilestones,
       disclaimer: cleanDisclaimer,
       signedByName: nextSignedByName,
       signedByRole: nextSignedByRole,
@@ -561,40 +619,128 @@ export async function PATCH(
       signatureHash: signedAtIso
         ? computeSignatureDigest(nextSigDataUrl)
         : null,
+      clientSignedByName: existingDoc.clientSignedByName ?? null,
+      clientSignedAtIso,
+      clientSignatureHash: clientSignedAtIso
+        ? computeSignatureDigest(existingDoc.clientSignatureDataUrl)
+        : null,
+      isScopeLocked: Boolean(existingDoc.isScopeLocked),
     });
 
     const encDoc = encryptProjectDocumentFields(docId, id, {
       title,
       subtitle: cleanSubtitle,
       sectionsJson: normalizedSections,
+      deliverablesJson: normalizedDeliverables,
+      milestonesJson: normalizedMilestones,
       disclaimer: cleanDisclaimer,
       signatureDataUrl: nextSigDataUrl,
       signedByName: nextSignedByName,
       signedByRole: nextSignedByRole,
     });
 
-    await db
-      .update(projectDocuments)
-      .set({
-        docType,
-        title: encDoc.title,
-        subtitle: encDoc.subtitle,
-        sectionsJson: encDoc.sectionsJson as typeof rawDoc.sectionsJson,
-        disclaimer: encDoc.disclaimer,
-        signatureDataUrl: encDoc.signatureDataUrl,
-        signedByName: encDoc.signedByName,
-        signedByRole: encDoc.signedByRole,
-        signedAt: nextSignedAt,
-        integritySig,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(projectDocuments.id, docId),
-          eq(projectDocuments.projectId, id),
-          eq(projectDocuments.workspaceId, workspaceCtx.workspace.id),
-        ),
-      );
+    let approvalToken = existingDoc.clientApprovalToken ?? null;
+
+    await db.transaction(async (tx) => {
+      if (publishApprovalLink) {
+        const [rawProj] = await tx
+          .select({ clientName: projects.clientName })
+          .from(projects)
+          .where(eq(projects.id, id))
+          .limit(1);
+        const clientName = rawProj
+          ? (decryptProjectRow({ ...rawProj, id, workspaceId: workspaceCtx.workspace.id } as typeof projects.$inferSelect).clientName)
+          : 'Client';
+
+        const [existingContractLink] = await tx
+          .select({ id: clarificationLinks.id, token: clarificationLinks.token, status: clarificationLinks.status })
+          .from(clarificationLinks)
+          .where(
+            and(
+              eq(clarificationLinks.projectId, id),
+              eq(clarificationLinks.linkType, 'contract_approval'),
+              eq(clarificationLinks.documentId, docId),
+            ),
+          )
+          .orderBy(desc(clarificationLinks.createdAt))
+          .limit(1);
+
+        if (existingContractLink && existingContractLink.status === 'active') {
+          approvalToken = existingContractLink.token;
+          await tx
+            .update(clarificationLinks)
+            .set({
+              expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+            })
+            .where(eq(clarificationLinks.id, existingContractLink.id));
+        } else {
+          const linkId = newId();
+          const newToken = newClarificationToken();
+          const introMsg = `Review the confirmed deliverables, payment milestones, and terms for "${title}" and e-sign below to lock scope.`;
+          approvalToken = newToken;
+
+          await tx.insert(clarificationLinks).values({
+            id: linkId,
+            projectId: id,
+            linkType: 'contract_approval',
+            documentId: docId,
+            token: newToken,
+            roundNumber: 1,
+            status: 'active',
+            activatedAt: now,
+            ...encryptClarificationLinkFields(linkId, id, {
+              introMessage: introMsg,
+            }),
+            integritySig: signClarificationLink({
+              id: linkId,
+              projectId: id,
+              token: newToken,
+              roundNumber: 1,
+              introMessage: introMsg,
+            }),
+            expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+          });
+
+          await tx.insert(activityEvents).values({
+            id: newId(),
+            workspaceId: workspaceCtx.workspace.id,
+            projectId: id,
+            eventType: 'link_generated',
+            title: `Contract sign-off link ready for ${clientName}`,
+            detail: title,
+            createdAt: now,
+          });
+        }
+      }
+
+      await tx
+        .update(projectDocuments)
+        .set({
+          docType,
+          title: encDoc.title,
+          subtitle: encDoc.subtitle,
+          sectionsJson: encDoc.sectionsJson as typeof rawDoc.sectionsJson,
+          deliverablesJson:
+            encDoc.deliverablesJson as typeof rawDoc.deliverablesJson,
+          milestonesJson:
+            encDoc.milestonesJson as typeof rawDoc.milestonesJson,
+          disclaimer: encDoc.disclaimer,
+          signatureDataUrl: encDoc.signatureDataUrl,
+          signedByName: encDoc.signedByName,
+          signedByRole: encDoc.signedByRole,
+          signedAt: nextSignedAt,
+          clientApprovalToken: approvalToken,
+          integritySig,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(projectDocuments.id, docId),
+            eq(projectDocuments.projectId, id),
+            eq(projectDocuments.workspaceId, workspaceCtx.workspace.id),
+          ),
+        );
+    });
 
     const detail = await loadScopedProjectDetail(
       workspaceCtx.workspace.id,

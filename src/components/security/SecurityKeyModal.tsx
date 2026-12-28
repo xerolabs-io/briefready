@@ -200,8 +200,6 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
     return null;
   }
 
-  const activeCount = keys.filter((k) => k.status === 'active').length;
-
   return createPortal(
     <div
       className="animate-backdrop-in fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/55 px-4 pt-24 pb-8 backdrop-blur-md sm:pt-28"
@@ -228,7 +226,7 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
                 Browser Sessions
               </h2>
               <p className="mt-0.5 text-[13px] text-muted">
-                Your all active sessions for this account.
+                All active browser sessions for this account.
               </p>
             </div>
           </div>
@@ -245,15 +243,6 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
         </div>
 
         <div className="mt-5 space-y-4">
-          {/* <div className="bg-subtle/60 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] px-4 py-3 text-[12.5px]">
-            <span className="font-medium text-muted">
-              Private key material never leaves browser IndexedDB.
-            </span>
-            <span className="font-mono text-[11.5px] font-semibold text-indigo-600 dark:text-indigo-400">
-              {activeCount} active {activeCount === 1 ? 'key' : 'keys'}
-            </span>
-          </div> */}
-
           {reauthBlocked && (
             <div className="flex items-start gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-[13px] text-rose-700 dark:text-rose-300">
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -332,18 +321,11 @@ export function SecurityKeyModal({ open, onClose }: SecurityKeyModalProps) {
                             )}
                           </div>
 
-                          {/* <p
-                            title={`SHA-256 SPKI: ${item.fingerprint}`}
-                            className="font-mono text-[11.5px] text-muted"
-                          >
-                            fp:{item.fingerprint.slice(0, 16)}&hellip;{item.fingerprint.slice(-6)}
-                          </p> */}
-
                           <p className="text-[12px] text-muted">
-                            Enrolled {formatKeyTimestamp(item.createdAtIso)}
+                            Started {formatKeyTimestamp(item.createdAtIso)}
                             {isActive
-                              ? ` · Last used ${formatKeyTimestamp(item.lastUsedAtIso)}`
-                              : ` · Revoked ${formatKeyTimestamp(item.revokedAtIso)}`}
+                              ? ` · Last active ${formatKeyTimestamp(item.lastUsedAtIso)}`
+                              : ` · Ended ${formatKeyTimestamp(item.revokedAtIso)}`}
                           </p>
                         </div>
                       </div>

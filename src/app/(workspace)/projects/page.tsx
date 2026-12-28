@@ -16,6 +16,8 @@ import {
   decryptClarificationLinkRow,
   decryptProjectRow,
 } from '@/lib/security/project-crypto';
+import { computeAgencyCapacity } from '@/lib/team/capacity';
+import { loadActiveTeamMembers } from '@/lib/team/members';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -42,26 +44,29 @@ async function ProjectsContent() {
   let rawItems;
   let rawLinks;
   let workspaceTasks;
+  let teamMembers;
   try {
-    [rawProjects, rawItems, rawLinks, workspaceTasks] = await Promise.all([
-      db
-        .select()
-        .from(projects)
-        .where(eq(projects.workspaceId, ctx.workspace.id))
-        .orderBy(desc(projects.updatedAt), desc(projects.priorityScore)),
-      db
-        .select()
-        .from(briefItems)
-        .where(inArray(briefItems.projectId, workspaceProjectIdSubquery)),
-      db
-        .select()
-        .from(clarificationLinks)
-        .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery)),
-      db
-        .select()
-        .from(tasks)
-        .where(eq(tasks.workspaceId, ctx.workspace.id)),
-    ]);
+    [rawProjects, rawItems, rawLinks, workspaceTasks, teamMembers] =
+      await Promise.all([
+        db
+          .select()
+          .from(projects)
+          .where(eq(projects.workspaceId, ctx.workspace.id))
+          .orderBy(desc(projects.updatedAt), desc(projects.priorityScore)),
+        db
+          .select()
+          .from(briefItems)
+          .where(inArray(briefItems.projectId, workspaceProjectIdSubquery)),
+        db
+          .select()
+          .from(clarificationLinks)
+          .where(inArray(clarificationLinks.projectId, workspaceProjectIdSubquery)),
+        db
+          .select()
+          .from(tasks)
+          .where(eq(tasks.workspaceId, ctx.workspace.id)),
+        loadActiveTeamMembers(ctx.workspace.id, { preferReadHttp: true }),
+      ]);
   } catch (error) {
     console.error('Projects directory database query failed:', error);
     throw toSerializableDatabaseError(error);
@@ -70,6 +75,11 @@ async function ProjectsContent() {
   const workspaceProjects = rawProjects.map((p) => decryptProjectRow(p));
   const items = rawItems.map((i) => decryptBriefItemRow(i));
   const links = rawLinks.map((l) => decryptClarificationLinkRow(l));
+  const agencyCapacity = computeAgencyCapacity(
+    teamMembers,
+    workspaceProjects,
+    workspaceTasks,
+  );
 
   const cards: ProjectCardItem[] = workspaceProjects.map((project) => {
     const projectItems = items.filter((i) => i.projectId === project.id);
@@ -121,7 +131,11 @@ async function ProjectsContent() {
         </div>
       )}
 
-      <ProjectsDirectory projects={cards} renderedAtIso={renderedAtIso} />
+      <ProjectsDirectory
+        projects={cards}
+        renderedAtIso={renderedAtIso}
+        teamCapacity={agencyCapacity}
+      />
     </>
   );
 }

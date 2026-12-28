@@ -215,8 +215,8 @@ export async function POST(request: Request) {
         workspaceId: ctx.workspace.id,
         projectId: null,
         eventType: 'security_key_enrolled',
-        title: `Browser security key enrolled (${bodyResult.data.deviceLabel})`,
-        detail: `ECDSA P-256 · ${fingerprint.slice(0, 12)}…`,
+        title: `Browser session started (${bodyResult.data.deviceLabel})`,
+        detail: `Session key · ${fingerprint.slice(0, 10)}…`,
         createdAt: now,
       });
     });

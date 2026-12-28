@@ -80,7 +80,7 @@ export async function POST(request: Request) {
     if (!targetJob) {
       return withRateLimitHeaders(
         Response.json(
-          { error: 'No pending or failed worker jobs found for this project.' },
+          { error: 'No pending brief updates need retrying for this project.' },
           { status: 404 },
         ),
         rl,
@@ -107,7 +107,7 @@ export async function POST(request: Request) {
     if (!resetJob) {
       return withRateLimitHeaders(
         Response.json(
-          { error: 'Job was claimed by another worker before retry started.' },
+          { error: 'Another process already started this retry.' },
           { status: 409 },
         ),
         rl,

@@ -14,6 +14,7 @@ import {
   PenTool,
   ShieldCheck,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useState } from 'react';
 import type { CopilotArtifact, RoomDocument } from '@/components/project/types';
 import { downloadProjectDocumentPdf } from '@/lib/pdf/export-document-pdf';
@@ -21,6 +22,7 @@ import { isDocumentExportAllowed } from '@/lib/security/integrity-views';
 
 interface ArtifactCardProps {
   artifact: CopilotArtifact;
+  projectId?: string;
   projectTitle: string;
   clientName: string;
   integrityStatus?: 'verified' | 'tampered' | 'unsealed';
@@ -33,6 +35,7 @@ interface ArtifactCardProps {
 
 export function ArtifactCard({
   artifact,
+  projectId,
   projectTitle,
   clientName,
   integrityStatus,
@@ -207,12 +210,12 @@ export function ArtifactCard({
                 )}
                 {isTampered && (
                   <span className="rounded-full bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                    Tamper Detected &mdash; Export Blocked
+                    Verification Failed &mdash; Export Disabled
                   </span>
                 )}
                 {isUnsealed && (
                   <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                    Unsealed Record &mdash; Export Blocked
+                    Needs Save &mdash; Export Disabled
                   </span>
                 )}
               </div>
@@ -247,22 +250,30 @@ export function ArtifactCard({
             <button
               type="button"
               onClick={() => onPreviewDocument(artifact, 'preview')}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium transition hover:border-indigo-500/40"
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Preview</span>
             </button>
 
-            {liveDoc && (
-              <button
-                type="button"
-                onClick={() => onPreviewDocument(artifact, 'edit')}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium transition hover:border-indigo-500/40 cursor-pointer"
+            {liveDoc && projectId ? (
+              <Link
+                href={`/projects/${projectId}/documents/${liveDoc.id}`}
+                className="inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium transition hover:border-indigo-500/40"
               >
                 <PenTool className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
-                <span>{liveDoc.signedAt ? 'Edit' : 'Edit & Sign'}</span>
+                <span>{liveDoc.isScopeLocked ? 'Open studio' : 'Edit & sign'}</span>
+              </Link>
+            ) : liveDoc ? (
+              <button
+                type="button"
+                onClick={() => onPreviewDocument(artifact, 'sign')}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2 text-[12.5px] font-medium transition hover:border-indigo-500/40"
+              >
+                <PenTool className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
+                <span>{liveDoc.signedAt ? 'E-sign' : 'Edit & sign'}</span>
               </button>
-            )}
+            ) : null}
 
             <button
               type="button"
@@ -276,7 +287,10 @@ export function ArtifactCard({
                   projectTitle,
                   clientName,
                   sections: resolvedSections,
+                  deliverables: liveDoc?.deliverablesJson,
+                  milestones: liveDoc?.milestonesJson,
                   disclaimer: resolvedDisclaimer,
+                  isScopeLocked: liveDoc?.isScopeLocked,
                   signature:
                     liveDoc?.signatureDataUrl && liveDoc.signedByName
                       ? {
@@ -284,6 +298,15 @@ export function ArtifactCard({
                           signedByName: liveDoc.signedByName,
                           signedByRole: liveDoc.signedByRole,
                           signedAtIso: liveDoc.signedAt,
+                        }
+                      : null,
+                  clientSignature:
+                    liveDoc?.clientSignatureDataUrl &&
+                    liveDoc.clientSignedByName
+                      ? {
+                          dataUrl: liveDoc.clientSignatureDataUrl,
+                          signedByName: liveDoc.clientSignedByName,
+                          signedAtIso: liveDoc.clientSignedAt,
                         }
                       : null,
                 });

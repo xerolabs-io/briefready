@@ -1,11 +1,13 @@
 'use client';
 
 import {
+  AlertTriangle,
   FileSpreadsheet,
   Loader2,
   Plus,
   Sparkles,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -17,6 +19,11 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import {
+  formatMemberLoadLabel,
+  simulateBriefImpact,
+  type AgencyCapacitySummary,
+} from '@/lib/team/capacity';
 
 const PRESET_MESSAGES = [
   {
@@ -51,17 +58,20 @@ interface NewProjectModalProps {
   open: boolean;
   onClose: () => void;
   onBatchComplete?: (summary: string) => void;
+  teamCapacity?: AgencyCapacitySummary | null;
 }
 
 export function NewProjectModal({
   open,
   onClose,
   onBatchComplete,
+  teamCapacity = null,
 }: NewProjectModalProps) {
   const router = useRouter();
   const [tab, setTab] = useState<'single' | 'batch'>('single');
   const [clientName, setClientName] = useState('');
   const [projectTitle, setProjectTitle] = useState('');
+  const [leadMemberId, setLeadMemberId] = useState('');
   const [rawMessage, setRawMessage] = useState('');
   const [submittingSingle, setSubmittingSingle] = useState(false);
 
@@ -70,10 +80,15 @@ export function NewProjectModal({
   const [submittingBatch, setSubmittingBatch] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const capacityImpact = teamCapacity
+    ? simulateBriefImpact(teamCapacity, 12, leadMemberId || null)
+    : null;
+
   function resetForm() {
     setTab('single');
     setClientName('');
     setProjectTitle('');
+    setLeadMemberId('');
     setRawMessage('');
     setSubmittingSingle(false);
     setBatchMode('csv');
@@ -121,6 +136,7 @@ export function NewProjectModal({
           rawMessage,
           clientName: clientName.trim() || undefined,
           title: projectTitle.trim() || undefined,
+          leadMemberId: leadMemberId || undefined,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -342,6 +358,65 @@ export function NewProjectModal({
               />
             </div>
 
+            {teamCapacity && teamCapacity.members.length > 0 && capacityImpact && (
+              <div className="space-y-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/70 p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-main)]">
+                    <Users className="h-3.5 w-3.5 text-indigo-500" aria-hidden="true" />
+                    <span>Team capacity check</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-muted tabular-nums">
+                    Agency: {teamCapacity.totalAssignedHours}/{teamCapacity.totalTeamCapacityHours}h ({teamCapacity.totalAgencyLoadPct}%)
+                  </span>
+                </div>
+
+                {capacityImpact.overloadedMembers.length > 0 && (
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-rose-700 dark:text-rose-300">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      <strong>Overloaded now:</strong>{' '}
+                      {capacityImpact.overloadedMembers
+                        .map(
+                          (m) =>
+                            `${m.displayName} (${m.totalCommittedHours}/${m.weeklyCapacityHours}h)`,
+                        )
+                        .join(', ')}
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[130px_1fr] sm:items-center">
+                  <label
+                    htmlFor="modal-lead-select"
+                    className="font-medium text-muted"
+                  >
+                    Assign lead (optional)
+                  </label>
+                  <select
+                    id="modal-lead-select"
+                    value={leadMemberId}
+                    onChange={(e) => setLeadMemberId(e.target.value)}
+                    className="min-h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--text-main)] focus:outline-none"
+                  >
+                    <option value="">Decide later (Unassigned)</option>
+                    {teamCapacity.members.map((m) => (
+                      <option key={m.memberId} value={m.memberId}>
+                        {formatMemberLoadLabel(m)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {capacityImpact.targetMemberBefore && capacityImpact.targetWillOverload && (
+                  <p className="font-medium text-amber-700 dark:text-amber-300">
+                    Heads up: {capacityImpact.targetMemberBefore.displayName} is at{' '}
+                    {capacityImpact.targetMemberBefore.totalCommittedHours}/
+                    {capacityImpact.targetMemberBefore.weeklyCapacityHours}h — assigning this brief may overbook them.
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-medium text-muted">Sample:</span>
@@ -443,6 +518,23 @@ export function NewProjectModal({
               }
               className="bg-subtle w-full rounded-2xl border border-[var(--border-subtle)] p-4 font-mono text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
             />
+
+            {teamCapacity && teamCapacity.overloadedCount > 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong>Team capacity alert:</strong>{' '}
+                  {teamCapacity.members
+                    .filter((m) => m.status === 'overloaded')
+                    .map(
+                      (m) =>
+                        `${m.displayName} (${m.totalCommittedHours}/${m.weeklyCapacityHours}h)`,
+                    )
+                    .join(', ')}{' '}
+                  already over weekly capacity.
+                </span>
+              </div>
+            )}
 
             <div className="flex justify-end">
               <button

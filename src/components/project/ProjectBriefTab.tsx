@@ -9,6 +9,7 @@ import {
   Clock,
   Download,
   Edit3,
+  Eye,
   FileText,
   HelpCircle,
   History,
@@ -21,6 +22,7 @@ import {
   Sparkles,
   Wallet,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { DashboardListDialog } from '@/components/dashboard/DashboardFeedSections';
 import type {
@@ -1062,7 +1064,16 @@ export function ProjectBriefTab({
                           )}
                           {doc.integrityStatus === 'verified' && (
                             <span className="home-font-mono rounded-md bg-[var(--t-success-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-success-bg)]">
-                              {doc.signedAt ? 'E-Signed' : 'Ready to export'}
+                              {doc.isScopeLocked
+                                ? 'Client Signed & Locked'
+                                : doc.signedAt
+                                  ? 'Freelancer Signed'
+                                  : 'Ready to export'}
+                            </span>
+                          )}
+                          {!doc.isScopeLocked && doc.clientApprovalToken && (
+                            <span className="home-font-mono rounded-md bg-[var(--t-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--t-on-accent-soft)]">
+                              Sign-off link live
                             </span>
                           )}
                           {isUnsealed && (
@@ -1083,16 +1094,50 @@ export function ProjectBriefTab({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => onOpenDocumentEditor(doc, 'edit')}
-                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--t-control-border)] bg-[var(--t-surface-low)] px-3 py-1.5 text-[12px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
+                          onClick={() => onOpenDocumentEditor(doc, 'preview')}
+                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1.5 text-[12px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-control-border)]"
                         >
-                          <PenTool
-                            className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                          <Eye
+                            className="h-3.5 w-3.5 text-[var(--t-text-muted)]"
                             strokeWidth={1.5}
                             aria-hidden="true"
                           />
-                          <span>{doc.signedAt ? 'Edit' : 'Edit & Sign'}</span>
+                          <span>Preview</span>
                         </button>
+
+                        <Link
+                          href={`/projects/${project.id}/documents/${doc.id}`}
+                          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-[10px] border border-[var(--t-control-border)] bg-[var(--t-surface-low)] px-3 py-1.5 text-[12px] font-medium text-[var(--t-text-strong)] transition-colors hover:border-[var(--t-accent)]"
+                        >
+                          {doc.isScopeLocked ? (
+                            <Lock
+                              className="h-3.5 w-3.5 text-emerald-500"
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <PenTool
+                              className="h-3.5 w-3.5 text-[var(--t-accent)]"
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>
+                            {doc.isScopeLocked ? 'Open studio' : 'Edit & sign'}
+                          </span>
+                        </Link>
+
+                        {!doc.isScopeLocked && doc.clientApprovalToken && (
+                          <a
+                            href={`/q/${doc.clientApprovalToken}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-[10px] border border-[var(--t-hairline)] bg-[var(--t-surface-low)] px-3 py-1.5 text-[12px] font-medium text-[var(--t-accent)] transition-colors hover:border-[var(--t-accent)]"
+                          >
+                            <span>Client link</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </a>
+                        )}
 
                         <button
                           type="button"
@@ -1106,7 +1151,10 @@ export function ProjectBriefTab({
                               projectTitle: project.title,
                               clientName: project.clientName,
                               sections: doc.sectionsJson,
+                              deliverables: doc.deliverablesJson,
+                              milestones: doc.milestonesJson,
                               disclaimer: doc.disclaimer,
+                              isScopeLocked: doc.isScopeLocked,
                               signature:
                                 doc.signatureDataUrl && doc.signedByName
                                   ? {
@@ -1114,6 +1162,15 @@ export function ProjectBriefTab({
                                       signedByName: doc.signedByName,
                                       signedByRole: doc.signedByRole,
                                       signedAtIso: doc.signedAt,
+                                    }
+                                  : null,
+                              clientSignature:
+                                doc.clientSignatureDataUrl &&
+                                doc.clientSignedByName
+                                  ? {
+                                      dataUrl: doc.clientSignatureDataUrl,
+                                      signedByName: doc.clientSignedByName,
+                                      signedAtIso: doc.clientSignedAt,
                                     }
                                   : null,
                             });

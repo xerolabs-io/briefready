@@ -23,6 +23,7 @@ import type {
 import {
   canChangeMemberRole,
   canManageInvites,
+  canManageWorkspaceSettings,
   canRemoveMember,
   type InviteRole,
   type WorkspaceRole,
@@ -508,12 +509,67 @@ export function TeamSeatsModal({
                         )}
                       </div>
                       <p className="truncate text-[12px] text-[var(--t-text-muted)]">
-                        {member.email || 'Active workspace collaborator'}
+                        {member.specialty ? `${member.specialty} · ` : ''}
+                        {member.weeklyCapacityHours}h/wk
+                        {member.email ? ` · ${member.email}` : ''}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
+                    {canManageWorkspaceSettings(currentRole) && (
+                      <label className="inline-flex items-center gap-1 rounded-lg border border-[var(--t-hairline)] bg-[var(--t-surface-card)] px-2 py-1 text-[11.5px] text-[var(--t-text-muted)]">
+                        <span className="sr-only">Weekly hours for {member.displayName}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={168}
+                          defaultValue={member.weeklyCapacityHours}
+                          disabled={Boolean(busyKey)}
+                          onBlur={async (e) => {
+                            const nextVal = Number.parseInt(e.target.value, 10);
+                            if (
+                              !Number.isFinite(nextVal) ||
+                              nextVal < 1 ||
+                              nextVal > 168 ||
+                              nextVal === member.weeklyCapacityHours
+                            ) {
+                              return;
+                            }
+                            setBusyKey(`cap:${member.id}`);
+                            try {
+                              const res = await signedFetch('/api/workspace/team', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({
+                                  action: 'update_member_capacity',
+                                  memberId: member.id,
+                                  weeklyCapacityHours: nextVal,
+                                }),
+                              });
+                              const data = (await res.json().catch(() => ({}))) as {
+                                members?: SerializedTeamMember[];
+                                error?: string;
+                              };
+                              if (res.ok && data.members) {
+                                setMembers(data.members);
+                                onMembersChange?.(data.members);
+                                setNotice(
+                                  `Updated ${member.displayName}'s weekly capacity to ${nextVal}h.`,
+                                );
+                              } else if (!res.ok) {
+                                setError(data.error || 'Could not update capacity.');
+                              }
+                            } finally {
+                              setBusyKey(null);
+                            }
+                          }}
+                          className="home-font-mono w-10 bg-transparent text-right font-medium text-[var(--t-text-strong)] tabular-nums focus:outline-none"
+                        />
+                        <span>h/wk</span>
+                      </label>
+                    )}
+
                     {canEditRole ? (
                       <select
                         value={member.role}
@@ -591,7 +647,7 @@ export function TeamSeatsModal({
             </div>
             <p className="mt-1 text-[13px] text-[var(--t-text-muted)]">
               Create a single-use link valid for 7 days. Teammates sign in with
-              their Clerk account and join directly.
+              their account and join directly.
             </p>
 
             {isDemo && (
@@ -655,8 +711,13 @@ export function TeamSeatsModal({
                             {formatRoleLabel(inv.role)}
                           </span>
                         </div>
-                        <p className="home-font-mono mt-0.5 truncate text-[11.5px] text-[var(--t-text-muted)]">
-                          /invite/{inv.token}
+                        <p className="mt-0.5 truncate text-[12px] text-[var(--t-text-muted)]">
+                          Private invite link &middot; Expires{' '}
+                          {new Intl.DateTimeFormat('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                            timeZone: 'UTC',
+                          }).format(new Date(inv.expiresAtIso))}
                         </p>
                       </div>
 

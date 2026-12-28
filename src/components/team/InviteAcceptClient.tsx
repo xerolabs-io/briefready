@@ -114,11 +114,11 @@ export function InviteAcceptClient({ invite }: InviteAcceptClientProps) {
         </h1>
 
         <p className="mt-2.5 text-[14.5px] leading-relaxed text-[var(--t-text-secondary)]">
-          You have been invited as a{' '}
+          You have been invited as {invite.role === 'admin' ? 'an' : 'a'}{' '}
           <strong className="font-semibold text-[var(--t-text-strong)]">
             {roleLabel}
-          </strong>{' '}
-          {invite.invitedLabel ? `(${invite.invitedLabel})` : ''} to collaborate
+          </strong>
+          {invite.invitedLabel ? ` (${invite.invitedLabel})` : ''} to collaborate
           on client briefs, tasks, and documents in BriefReady.
         </p>
 

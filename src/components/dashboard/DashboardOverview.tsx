@@ -17,10 +17,12 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { AgencyCapacityBalancer } from '@/components/dashboard/AgencyCapacityBalancer';
 import { NewProjectModal } from '@/components/dashboard/NewProjectModal';
 import { TeamSeatsModal } from '@/components/dashboard/TeamSeatsModal';
 import { buildFollowUpReminderMessage } from '@/lib/clarification/overdue-utils';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import { computeAgencyCapacity } from '@/lib/team/capacity';
 import type { SerializedTeamMember } from '@/lib/team/members';
 import type { WorkspaceRole } from '@/lib/team/rbac';
 import type { WorkspaceMembershipOption } from '@/lib/workspace';
@@ -245,6 +247,10 @@ export function DashboardOverview({
     Math.round((committedHours / Math.max(1, weeklyCapacity)) * 100),
   );
   const isOverCapacity = committedHours > weeklyCapacity;
+  const agencyCapacity = useMemo(
+    () => computeAgencyCapacity(membersList, projects, taskItems),
+    [membersList, projects, taskItems],
+  );
   const newestActivityIso = useMemo(() => {
     if (activities.length === 0) return null;
     return activities.reduce(
@@ -328,6 +334,43 @@ export function DashboardOverview({
       }
     } finally {
       setTogglingTaskId(null);
+    }
+  }
+
+  async function handleUpdateMemberCapacity(
+    memberId: string,
+    weeklyCapacityHours: number,
+    specialty: string | null,
+  ): Promise<boolean> {
+    try {
+      const res = await signedFetch('/api/workspace/team', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_member_capacity',
+          memberId,
+          weeklyCapacityHours,
+          specialty,
+        }),
+      });
+      if (!res.ok) return false;
+      const data = (await res.json().catch(() => ({}))) as {
+        members?: SerializedTeamMember[];
+      };
+      if (data.members) {
+        setMembersList(data.members);
+      } else {
+        setMembersList((prev) =>
+          prev.map((m) =>
+            m.id === memberId
+              ? { ...m, weeklyCapacityHours, specialty }
+              : m,
+          ),
+        );
+      }
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -581,6 +624,16 @@ export function DashboardOverview({
           </section>
         </div>
       </section>
+
+      {/* 1b. Agency-Wide Weekly Capacity Balancer */}
+      {membersList.length > 0 && (
+        <AgencyCapacityBalancer
+          summary={agencyCapacity}
+          currentRole={currentRole}
+          onOpenTeamModal={() => setTeamModalOpen(true)}
+          onUpdateMemberCapacity={handleUpdateMemberCapacity}
+        />
+      )}
 
       {/* 2. Latest Updates + Next Up (6 / 6 balanced split) */}
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
@@ -1142,6 +1195,7 @@ export function DashboardOverview({
       {modalOpen && (
         <NewProjectModal
           open
+          teamCapacity={agencyCapacity}
           onClose={() => setModalOpen(false)}
           onBatchComplete={(msg) => setBatchNotice(msg)}
         />

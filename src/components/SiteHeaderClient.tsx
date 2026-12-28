@@ -378,8 +378,8 @@ function HeaderMarkup({
                 <button
                   type="button"
                   onClick={() => setSecurityModalOpen(true)}
-                  title="Browser Security Keys"
-                  aria-label="Manage browser security keys"
+                  title="Browser Sessions"
+                  aria-label="Manage active browser sessions"
                   className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--t-text-secondary,var(--text-muted))] transition-colors duration-150 hover:bg-[var(--bg-card)] hover:text-[var(--t-text-strong,var(--text-main))] cursor-pointer"
                 >
                   <ShieldCheck className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />

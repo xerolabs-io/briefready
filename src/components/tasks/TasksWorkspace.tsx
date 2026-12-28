@@ -24,6 +24,10 @@ import { NewTaskModal } from '@/components/tasks/NewTaskModal';
 import { NotesWorkspace } from '@/components/tasks/NotesWorkspace';
 import { TaskDetailDrawer } from '@/components/tasks/TaskDetailDrawer';
 import { signedFetch } from '@/lib/security/signed-fetch';
+import {
+  computeAgencyCapacity,
+  type AgencyCapacitySummary,
+} from '@/lib/team/capacity';
 import type { SerializedTeamMember } from '@/lib/team/members';
 import type {
   NoteCategory,
@@ -183,6 +187,11 @@ export function TasksWorkspace({
   const memberById = useMemo(
     () => new Map(teamMembers.map((m) => [m.id, m])),
     [teamMembers],
+  );
+
+  const teamCapacity: AgencyCapacitySummary = useMemo(
+    () => computeAgencyCapacity(teamMembers, [], tasksList),
+    [teamMembers, tasksList],
   );
 
   const filteredTasks = useMemo(() => {
@@ -1339,6 +1348,7 @@ export function TasksWorkspace({
           task={activeTask}
           projects={projects}
           teamMembers={teamMembers}
+          teamCapacity={teamCapacity}
           onClose={() => setActiveTaskId(null)}
           onPatchTask={handlePatchTask}
           onDeleteTask={handleDeleteTask}
@@ -1353,6 +1363,7 @@ export function TasksWorkspace({
           defaultStatus={newTaskDefaultStatus}
           projects={projects}
           teamMembers={teamMembers}
+          teamCapacity={teamCapacity}
           onClose={() => setNewTaskOpen(false)}
           onCreate={handleCreateTask}
         />

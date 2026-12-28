@@ -1,4 +1,10 @@
-import type { BriefDiff, BriefSnapshot, DocumentSection } from '@/db/schema';
+import type {
+  BriefDiff,
+  BriefSnapshot,
+  ContractDeliverable,
+  DocumentSection,
+  PaymentMilestone,
+} from '@/db/schema';
 
 export interface RoomItem {
   id: string;
@@ -25,6 +31,8 @@ export interface RoomQuestion {
 
 export interface RoomLink {
   id: string;
+  linkType?: 'clarification' | 'contract_approval';
+  documentId?: string | null;
   token: string;
   roundNumber: number;
   status: string;
@@ -57,11 +65,18 @@ export interface RoomDocument {
   title: string;
   subtitle: string | null;
   sectionsJson: DocumentSection[];
+  deliverablesJson?: ContractDeliverable[];
+  milestonesJson?: PaymentMilestone[];
   disclaimer: string | null;
   signatureDataUrl?: string | null;
   signedByName?: string | null;
   signedByRole?: string | null;
   signedAt?: string | null;
+  clientSignatureDataUrl?: string | null;
+  clientSignedByName?: string | null;
+  clientSignedAt?: string | null;
+  clientApprovalToken?: string | null;
+  isScopeLocked?: boolean;
   integrityStatus?: 'verified' | 'tampered' | 'unsealed';
   createdAt: string;
 }

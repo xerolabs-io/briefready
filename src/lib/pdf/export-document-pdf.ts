@@ -1,5 +1,9 @@
 import { jsPDF } from 'jspdf';
-import type { DocumentSection } from '@/db/schema';
+import type {
+  ContractDeliverable,
+  DocumentSection,
+  PaymentMilestone,
+} from '@/db/schema';
 
 export interface ExportDocumentPdfInput {
   docType: 'agreement' | 'proposal' | 'scope_summary';
@@ -8,13 +12,30 @@ export interface ExportDocumentPdfInput {
   projectTitle: string;
   clientName: string;
   sections: DocumentSection[];
+  deliverables?: ContractDeliverable[];
+  milestones?: PaymentMilestone[];
   disclaimer?: string | null;
+  isScopeLocked?: boolean;
   signature?: {
     dataUrl: string;
     signedByName: string;
     signedByRole?: string | null;
     signedAtIso?: string | null;
   } | null;
+  clientSignature?: {
+    dataUrl: string;
+    signedByName: string;
+    signedAtIso?: string | null;
+  } | null;
+}
+
+function formatPdfShortDate(iso?: string | null): string {
+  const date = iso ? new Date(iso) : new Date();
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
 }
 
 export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
@@ -48,11 +69,22 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
   doc.setTextColor(99, 102, 241);
   const typeLabel =
     input.docType === 'agreement'
-      ? 'PROJECT SCOPE AGREEMENT'
+      ? input.isScopeLocked
+        ? 'LOCKED SCOPE AGREEMENT'
+        : 'PROJECT SCOPE AGREEMENT'
       : input.docType === 'proposal'
         ? 'PROJECT PROPOSAL'
         : 'PROJECT SCOPE SUMMARY';
   doc.text(typeLabel, margin, y);
+
+  if (input.isScopeLocked) {
+    doc.setFillColor(209, 250, 229);
+    doc.roundedRect(pageWidth - margin - 104, y - 11, 104, 16, 4, 4, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(5, 150, 105);
+    doc.text('SCOPE LOCKED', pageWidth - margin - 52, y, { align: 'center' });
+  }
 
   y += 22;
   doc.setFont('helvetica', 'bold');
@@ -89,19 +121,91 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
   doc.setTextColor(17, 24, 39);
   doc.text(input.clientName.slice(0, 26), margin + 16, y + 38);
   doc.text(input.projectTitle.slice(0, 26), margin + maxWidth * 0.42, y + 38);
-  doc.text(
-    new Date().toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }),
-    margin + maxWidth * 0.78,
-    y + 38,
-  );
+  doc.text(formatPdfShortDate(), margin + maxWidth * 0.78, y + 38);
 
   y += 78;
 
-  // Sections
+  // Included Deliverables Table (if present)
+  const deliverables = (input.deliverables ?? []).filter((d) => d.included);
+  if (deliverables.length > 0) {
+    ensureSpace(48);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.setTextColor(17, 24, 39);
+    doc.text(`Agreed Deliverables (${deliverables.length})`, margin, y);
+    y += 16;
+
+    for (const del of deliverables) {
+      const dLines = doc.splitTextToSize(del.title, maxWidth - 22);
+      ensureSpace(dLines.length * 14 + 8);
+      doc.setFillColor(16, 185, 129);
+      doc.circle(margin + 5, y - 3.5, 2.5, 'F');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(31, 41, 55);
+      doc.text(dLines, margin + 16, y, { lineHeightFactor: 1.4 });
+      y += dLines.length * 14 + 5;
+    }
+    y += 10;
+  }
+
+  // Payment Milestones Table (if present)
+  const milestones = input.milestones ?? [];
+  if (milestones.length > 0) {
+    ensureSpace(64);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12.5);
+    doc.setTextColor(17, 24, 39);
+    doc.text('Payment Milestones', margin, y);
+    y += 14;
+
+    doc.setFillColor(246, 246, 249);
+    doc.setDrawColor(229, 231, 235);
+    doc.rect(margin, y, maxWidth, 22, 'FD');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(107, 114, 128);
+    doc.text('MILESTONE', margin + 10, y + 14);
+    doc.text('TRIGGER / DUE', margin + maxWidth * 0.42, y + 14);
+    doc.text('AMOUNT', pageWidth - margin - 10, y + 14, { align: 'right' });
+    y += 22;
+
+    for (const ms of milestones) {
+      const titleLinesMs = doc.splitTextToSize(ms.title, maxWidth * 0.36);
+      const triggerLinesMs = doc.splitTextToSize(
+        ms.dueTrigger,
+        maxWidth * 0.36,
+      );
+      const rowLines = Math.max(titleLinesMs.length, triggerLinesMs.length);
+      const rowHeight = Math.max(24, rowLines * 13 + 10);
+      ensureSpace(rowHeight + 8);
+
+      doc.setDrawColor(229, 231, 235);
+      doc.rect(margin, y, maxWidth, rowHeight, 'D');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(17, 24, 39);
+      doc.text(titleLinesMs, margin + 10, y + 15);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(75, 85, 99);
+      doc.text(triggerLinesMs, margin + maxWidth * 0.42, y + 15);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(17, 24, 39);
+      doc.text(ms.amountLabel, pageWidth - margin - 10, y + 15, {
+        align: 'right',
+      });
+
+      y += rowHeight;
+    }
+    y += 18;
+  }
+
+  // Clauses / Sections
   input.sections.forEach((sec, index) => {
     const bodyLines = doc.splitTextToSize(sec.body, maxWidth);
     const headingHeight = 20;
@@ -136,9 +240,13 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
     y += 10;
   });
 
-  // Acceptance / Signature Block for Agreements or signed Documents
-  if (input.docType === 'agreement' || input.signature) {
-    ensureSpace(124);
+  // Acceptance / Dual Signature Block
+  if (
+    input.docType === 'agreement' ||
+    input.signature ||
+    input.clientSignature
+  ) {
+    ensureSpace(136);
     y += 10;
     doc.setDrawColor(209, 213, 219);
     doc.line(margin, y, margin + maxWidth, y);
@@ -154,6 +262,14 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
     const rightColX = margin + colWidth + 28;
     const sigLineY = y + 36;
 
+    if (input.clientSignature?.dataUrl) {
+      try {
+        doc.addImage(input.clientSignature.dataUrl, 'PNG', margin, y, 130, 32);
+      } catch {
+        // Fallback cleanly to printed name if image decode fails
+      }
+    }
+
     if (input.signature?.dataUrl) {
       try {
         doc.addImage(input.signature.dataUrl, 'PNG', rightColX, y, 130, 32);
@@ -166,27 +282,35 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
     doc.line(margin, sigLineY, margin + colWidth, sigLineY);
     doc.line(rightColX, sigLineY, margin + maxWidth, sigLineY);
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9.5);
-    doc.setTextColor(107, 114, 128);
-    doc.text(`${input.clientName} · Signature & Date`, margin, sigLineY + 14);
+    // Left: Client Signature
+    if (input.clientSignature) {
+      const clientDate = formatPdfShortDate(input.clientSignature.signedAtIso);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(17, 24, 39);
+      doc.text(
+        `${input.clientSignature.signedByName} (Client)`,
+        margin,
+        sigLineY + 14,
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(107, 114, 128);
+      doc.text(`Signed & Locked ${clientDate}`, margin, sigLineY + 26);
+    } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(107, 114, 128);
+      doc.text(`${input.clientName} · Signature & Date`, margin, sigLineY + 14);
+    }
 
+    // Right: Freelancer Signature
     if (input.signature) {
-      const signedDate = input.signature.signedAtIso
-        ? new Date(input.signature.signedAtIso).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          })
-        : new Date().toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          });
+      const signedDate = formatPdfShortDate(input.signature.signedAtIso);
       const roleSuffix = input.signature.signedByRole
         ? ` (${input.signature.signedByRole})`
         : '';
       doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
       doc.setTextColor(17, 24, 39);
       doc.text(
         `${input.signature.signedByName}${roleSuffix}`,
@@ -197,6 +321,9 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
       doc.setTextColor(107, 114, 128);
       doc.text(`E-signed ${signedDate}`, rightColX, sigLineY + 26);
     } else {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(107, 114, 128);
       doc.text('Freelancer · Signature & Date', rightColX, sigLineY + 14);
     }
   }
@@ -205,7 +332,7 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
   const totalPages = doc.getNumberOfPages();
   const disclaimerText =
     input.disclaimer ||
-    'Prepared with BriefReady — please review all deliverables, timelines, and terms carefully before signing.';
+    'Prepared with BriefReady — please review all deliverables, payment milestones, and terms carefully before signing.';
 
   for (let p = 1; p <= totalPages; p++) {
     doc.setPage(p);

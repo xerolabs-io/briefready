@@ -9,7 +9,7 @@ interface DemoAccessCardProps {
 
 const DEMO_SCENARIOS = [
   'High-risk vague brief (“ASAP” timeline + budget conflict)',
-  'Waiting on client reply (live /q/<token> clarification link)',
+  'Waiting on client reply (live clarification link ready to share)',
   'Ready to build (resolved scope diff & tracked deliverables)',
 ];
 
