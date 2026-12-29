@@ -15,7 +15,7 @@ export default function WorkspaceLayout({ children }: { children: ReactNode }) {
           <WorkspaceCacheSync />
         </Suspense>
         <main className="flex-1 space-y-4 sm:space-y-5">{children}</main>
-        <SiteFooter />
+        <SiteFooter clerkEnabled={clerkEnabled} defaultSignedIn />
       </div>
     </div>
   );

@@ -11,7 +11,8 @@ export type RateLimitPoolName =
   | 'portal_submit'
   | 'workspace_write'
   | 'billing_write'
-  | 'key_enroll';
+  | 'key_enroll'
+  | 'contact_submit';
 
 export interface TokenBucketConfig {
   maxTokens: number;
@@ -27,6 +28,7 @@ export const RATE_LIMIT_POOLS: Record<RateLimitPoolName, TokenBucketConfig> = {
   workspace_write: { maxTokens: 60, refillPerSec: 2 },
   billing_write: { maxTokens: 10, refillPerSec: 1 / 12 },
   key_enroll: { maxTokens: 10, refillPerSec: 1 / 60 },
+  contact_submit: { maxTokens: 4, refillPerSec: 1 / 180 },
 };
 
 export const PORTAL_TOKEN_POOL: TokenBucketConfig = {

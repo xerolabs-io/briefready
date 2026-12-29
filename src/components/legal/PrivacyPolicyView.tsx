@@ -1,8 +1,9 @@
 'use client';
 
-import { Printer } from 'lucide-react';
+import { Mail, Printer } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { ContactUsModal } from '@/components/ContactUsModal';
 
 const SECTIONS = [
   { id: 'pp-1', label: '1. Introduction' },
@@ -22,6 +23,7 @@ const SECTIONS = [
 
 export function PrivacyPolicyView() {
   const [activeId, setActiveId] = useState<string>('pp-1');
+  const [contactOpen, setContactOpen] = useState(false);
 
   useEffect(() => {
     const elements = SECTIONS.map((s) => document.getElementById(s.id)).filter(
@@ -549,12 +551,28 @@ export function PrivacyPolicyView() {
               <div>Platform: BriefReady (Team 8 Bits)</div>
               <div>Website: https://briefready4u.vercel.app</div>
             </div>
+            <div className="pt-1 print:hidden">
+              <button
+                type="button"
+                onClick={() => setContactOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[var(--text-main)] px-5 py-2.5 text-[14px] font-medium text-[var(--bg-card)] transition-opacity hover:opacity-90"
+              >
+                <Mail className="h-4 w-4" aria-hidden="true" />
+                <span>Contact Us</span>
+              </button>
+            </div>
             <p className="pt-3 font-semibold tracking-tight">
               BriefReady &ndash; Clarity Before Commitment.
             </p>
           </section>
         </article>
       </div>
+
+      <ContactUsModal
+        open={contactOpen}
+        onClose={() => setContactOpen(false)}
+        source="privacy_policy"
+      />
     </section>
   );
 }
