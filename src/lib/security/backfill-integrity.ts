@@ -6,6 +6,7 @@ import {
   projectDocuments,
 } from '@/db/schema';
 import {
+  computeSignatureDigest,
   signBriefVersion,
   signClarificationLink,
   signProjectDocument,
@@ -63,8 +64,25 @@ export async function backfillRecordIntegritySeals(
       title: row.title,
       subtitle: row.subtitle,
       sectionsJson: row.sectionsJson,
+      deliverablesJson: row.deliverablesJson,
+      milestonesJson: row.milestonesJson,
       disclaimer: row.disclaimer,
+      signatureDataUrl: row.signatureDataUrl,
+      signedByName: row.signedByName,
+      signedByRole: row.signedByRole,
+      clientSignatureDataUrl: row.clientSignatureDataUrl,
+      clientSignedByName: row.clientSignedByName,
     });
+    const signedAtIso = row.signedAt
+      ? row.signedAt instanceof Date
+        ? row.signedAt.toISOString()
+        : new Date(row.signedAt).toISOString()
+      : null;
+    const clientSignedAtIso = row.clientSignedAt
+      ? row.clientSignedAt instanceof Date
+        ? row.clientSignedAt.toISOString()
+        : new Date(row.clientSignedAt).toISOString()
+      : null;
     const sig = signProjectDocument({
       workspaceId: row.workspaceId,
       projectId: row.projectId,
@@ -72,7 +90,25 @@ export async function backfillRecordIntegritySeals(
       title: plain.title,
       subtitle: plain.subtitle,
       sectionsJson: plain.sectionsJson,
+      deliverablesJson: Array.isArray(plain.deliverablesJson)
+        ? plain.deliverablesJson
+        : [],
+      milestonesJson: Array.isArray(plain.milestonesJson)
+        ? plain.milestonesJson
+        : [],
       disclaimer: plain.disclaimer,
+      signedByName: plain.signedByName ?? null,
+      signedByRole: plain.signedByRole ?? null,
+      signedAtIso,
+      signatureHash: signedAtIso
+        ? computeSignatureDigest(plain.signatureDataUrl)
+        : null,
+      clientSignedByName: plain.clientSignedByName ?? null,
+      clientSignedAtIso,
+      clientSignatureHash: clientSignedAtIso
+        ? computeSignatureDigest(plain.clientSignatureDataUrl)
+        : null,
+      isScopeLocked: Boolean(row.isScopeLocked),
     });
     await db
       .update(projectDocuments)

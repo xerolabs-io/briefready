@@ -7,7 +7,7 @@ import {
   completeWorkerJob,
   failWorkerJob,
 } from '@/lib/worker-queue';
-import { processWorkerJob } from '@/lib/worker-runner';
+import { processWorkerJob, WorkerLockLostError } from '@/lib/worker-runner';
 
 function isAuthorizedWorkerRequest(request: Request): boolean {
   const configuredSecret = process.env.WORKER_SECRET?.trim();
@@ -49,16 +49,38 @@ export async function POST(request: Request) {
 
   try {
     await processWorkerJob(job);
-    await completeWorkerJob(job.id);
+    const completed = await completeWorkerJob(job.id, job.workerId);
+    if (!completed) {
+      return NextResponse.json(
+        {
+          processed: false,
+          jobId: job.id,
+          code: 'WORKER_LOCK_LOST',
+          error: 'Worker lock was lost before completion.',
+        },
+        { status: 409 },
+      );
+    }
     return NextResponse.json({
       processed: true,
       jobId: job.id,
       jobType: job.jobType,
     });
   } catch (error) {
+    if (error instanceof WorkerLockLostError) {
+      return NextResponse.json(
+        {
+          processed: false,
+          jobId: job.id,
+          code: error.code,
+          error: error.message,
+        },
+        { status: 409 },
+      );
+    }
     const message = error instanceof Error ? error.message : 'Worker job failed';
     console.error(`Worker job ${job.id} (${job.jobType}) failed:`, error);
-    const nextState = await failWorkerJob(job.id, message);
+    const nextState = await failWorkerJob(job.id, message, job.workerId);
     const statusCode = error instanceof TimeoutError ? 504 : 500;
     return NextResponse.json(
       {

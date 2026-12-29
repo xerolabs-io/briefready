@@ -288,16 +288,6 @@ export async function GET(
   if (!guard.ok) return guard.response;
   const { ctx: workspaceCtx, rateLimit } = guard;
 
-  if (!canDeleteProjects(workspaceCtx.role)) {
-    return withRateLimitHeaders(
-      Response.json(
-        { error: 'Only workspace owners or admins can delete projects.' },
-        { status: 403 },
-      ),
-      rateLimit,
-    );
-  }
-
   const { id } = await ctx.params;
   if (!uuidSchema.safeParse(id).success) {
     return Response.json({ error: 'Invalid project ID' }, { status: 400 });

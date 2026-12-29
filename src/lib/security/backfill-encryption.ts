@@ -16,6 +16,7 @@ import {
   type ProjectDocument,
 } from '@/db/schema';
 import {
+  computeSignatureDigest,
   signBriefVersion,
   signClarificationLink,
   signProjectDocument,
@@ -209,9 +210,31 @@ export function processLegacySealedLinkForBackfill(
 export function processLegacySealedDocumentForBackfill(
   row: ProjectDocument,
 ): SealedBackfillPlan<Partial<typeof projectDocuments.$inferInsert>> {
+  const deliverables = Array.isArray(row.deliverablesJson)
+    ? row.deliverablesJson
+    : [];
+  const milestones = Array.isArray(row.milestonesJson)
+    ? row.milestonesJson
+    : [];
+  const deliverablesEncrypted =
+    deliverables.length === 0 || isEncryptedJsonEnvelope(row.deliverablesJson);
+  const milestonesEncrypted =
+    milestones.length === 0 || isEncryptedJsonEnvelope(row.milestonesJson);
+
   if (
-    allNullableStringsEncrypted([row.title, row.subtitle, row.disclaimer]) &&
-    isEncryptedJsonEnvelope(row.sectionsJson)
+    allNullableStringsEncrypted([
+      row.title,
+      row.subtitle,
+      row.disclaimer,
+      row.signatureDataUrl,
+      row.signedByName,
+      row.signedByRole,
+      row.clientSignatureDataUrl,
+      row.clientSignedByName,
+    ]) &&
+    isEncryptedJsonEnvelope(row.sectionsJson) &&
+    deliverablesEncrypted &&
+    milestonesEncrypted
   ) {
     return { updates: null, sealedMissing: false, tampered: false };
   }
@@ -225,7 +248,35 @@ export function processLegacySealedDocumentForBackfill(
     deliverablesJson: row.deliverablesJson,
     milestonesJson: row.milestonesJson,
     disclaimer: row.disclaimer,
+    signatureDataUrl: row.signatureDataUrl,
+    signedByName: row.signedByName,
+    signedByRole: row.signedByRole,
+    clientSignatureDataUrl: row.clientSignatureDataUrl,
+    clientSignedByName: row.clientSignedByName,
   });
+
+  const plainDeliverables = Array.isArray(plain.deliverablesJson)
+    ? plain.deliverablesJson
+    : [];
+  const plainMilestones = Array.isArray(plain.milestonesJson)
+    ? plain.milestonesJson
+    : [];
+  const signedAtIso = row.signedAt
+    ? row.signedAt instanceof Date
+      ? row.signedAt.toISOString()
+      : new Date(row.signedAt).toISOString()
+    : null;
+  const clientSignedAtIso = row.clientSignedAt
+    ? row.clientSignedAt instanceof Date
+      ? row.clientSignedAt.toISOString()
+      : new Date(row.clientSignedAt).toISOString()
+    : null;
+  const signatureHash = signedAtIso
+    ? computeSignatureDigest(plain.signatureDataUrl)
+    : null;
+  const clientSignatureHash = clientSignedAtIso
+    ? computeSignatureDigest(plain.clientSignatureDataUrl)
+    : null;
 
   const seal = resolveSealTransition(
     row.integritySig,
@@ -237,13 +288,17 @@ export function processLegacySealedDocumentForBackfill(
         title: plain.title,
         subtitle: plain.subtitle,
         sectionsJson: plain.sectionsJson,
-        deliverablesJson: Array.isArray(plain.deliverablesJson)
-          ? plain.deliverablesJson
-          : [],
-        milestonesJson: Array.isArray(plain.milestonesJson)
-          ? plain.milestonesJson
-          : [],
+        deliverablesJson: plainDeliverables,
+        milestonesJson: plainMilestones,
         disclaimer: plain.disclaimer,
+        signedByName: plain.signedByName ?? null,
+        signedByRole: plain.signedByRole ?? null,
+        signedAtIso,
+        signatureHash,
+        clientSignedByName: plain.clientSignedByName ?? null,
+        clientSignedAtIso,
+        clientSignatureHash,
+        isScopeLocked: Boolean(row.isScopeLocked),
       }),
     (sig) =>
       verifyProjectDocument({
@@ -253,13 +308,17 @@ export function processLegacySealedDocumentForBackfill(
         title: plain.title,
         subtitle: plain.subtitle,
         sectionsJson: plain.sectionsJson,
-        deliverablesJson: Array.isArray(plain.deliverablesJson)
-          ? plain.deliverablesJson
-          : [],
-        milestonesJson: Array.isArray(plain.milestonesJson)
-          ? plain.milestonesJson
-          : [],
+        deliverablesJson: plainDeliverables,
+        milestonesJson: plainMilestones,
         disclaimer: plain.disclaimer,
+        signedByName: plain.signedByName ?? null,
+        signedByRole: plain.signedByRole ?? null,
+        signedAtIso,
+        signatureHash,
+        clientSignedByName: plain.clientSignedByName ?? null,
+        clientSignedAtIso,
+        clientSignatureHash,
+        isScopeLocked: Boolean(row.isScopeLocked),
         integritySig: sig,
       }),
   );
@@ -268,13 +327,14 @@ export function processLegacySealedDocumentForBackfill(
     title: plain.title,
     subtitle: plain.subtitle,
     sectionsJson: plain.sectionsJson,
-    deliverablesJson: Array.isArray(plain.deliverablesJson)
-      ? plain.deliverablesJson
-      : [],
-    milestonesJson: Array.isArray(plain.milestonesJson)
-      ? plain.milestonesJson
-      : [],
+    deliverablesJson: plainDeliverables,
+    milestonesJson: plainMilestones,
     disclaimer: plain.disclaimer,
+    signatureDataUrl: plain.signatureDataUrl,
+    signedByName: plain.signedByName,
+    signedByRole: plain.signedByRole,
+    clientSignatureDataUrl: plain.clientSignatureDataUrl,
+    clientSignedByName: plain.clientSignedByName,
   });
 
   return {
@@ -285,6 +345,11 @@ export function processLegacySealedDocumentForBackfill(
       deliverablesJson: enc.deliverablesJson as typeof row.deliverablesJson,
       milestonesJson: enc.milestonesJson as typeof row.milestonesJson,
       disclaimer: enc.disclaimer,
+      signatureDataUrl: enc.signatureDataUrl,
+      signedByName: enc.signedByName,
+      signedByRole: enc.signedByRole,
+      clientSignatureDataUrl: enc.clientSignatureDataUrl,
+      clientSignedByName: enc.clientSignedByName,
       integritySig: seal.integritySig,
     },
     sealedMissing: seal.sealedMissing,

@@ -90,10 +90,10 @@ test('computeAgencyCapacity tracks overloaded, near_limit, available, and avoids
       estimatedHours: 30,
       assigneeMemberId: 'm-dev',
     },
-    // Done task should be ignored
+    // Done task should be ignored in assigned hours
     {
       id: 't-done',
-      projectId: 'p-1',
+      projectId: 'p-done',
       status: 'done',
       estimatedHours: 12,
       assigneeMemberId: 'm-des',
@@ -157,4 +157,58 @@ test('simulateBriefImpact detects target lead overload before accepting new clie
   assert.equal(impact.overloadedMembers[0].memberId, 'm-dev');
   assert.equal(impact.targetProjectedHours, 38);
   assert.equal(impact.targetWillOverload, true);
+});
+
+test('computeAgencyCapacity excludes tasks of completed projects and never shifts done hours onto lead buffer', () => {
+  const summary = computeAgencyCapacity(
+    MEMBERS,
+    [
+      {
+        id: 'p-active',
+        triageStatus: 'in_progress',
+        isCommitted: true,
+        estimatedHoursMin: 10,
+        estimatedHoursMax: 20,
+        leadMemberId: 'm-lead',
+      },
+      {
+        id: 'p-closed',
+        triageStatus: 'completed',
+        isCommitted: true,
+        estimatedHoursMin: 15,
+        estimatedHoursMax: 15,
+        leadMemberId: 'm-lead',
+      },
+    ],
+    [
+      {
+        id: 't-finished',
+        projectId: 'p-active',
+        status: 'done',
+        estimatedHours: 15,
+        assigneeMemberId: 'm-dev',
+      },
+      {
+        id: 't-open',
+        projectId: 'p-active',
+        status: 'ready_to_start',
+        estimatedHours: 3,
+        assigneeMemberId: 'm-des',
+      },
+      {
+        id: 't-closed-open',
+        projectId: 'p-closed',
+        status: 'ready_to_start',
+        estimatedHours: 25,
+        assigneeMemberId: 'm-dev',
+      },
+    ],
+  );
+
+  const lead = summary.members.find((m) => m.memberId === 'm-lead')!;
+  // 20h est - (15h done + 3h open) = 2h buffer left on p-active, NOT 17h
+  assert.equal(lead.leadBufferHours, 2);
+  const dev = summary.members.find((m) => m.memberId === 'm-dev')!;
+  // Closed-project open task must not load m-dev
+  assert.equal(dev.totalCommittedHours, 0);
 });

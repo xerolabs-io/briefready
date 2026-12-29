@@ -76,6 +76,7 @@ export function ContractApprovalPortalView({
   const drawingRef = useRef(false);
 
   const isLocked = state === 'submitted' || contract.isScopeLocked;
+  const isVerifiedSeal = contract.integrityStatus === 'verified';
   const canExportPdf = isDocumentExportAllowed(contract.integrityStatus);
 
   function getCanvasCoords(e: ReactPointerEvent<HTMLCanvasElement>) {
@@ -179,7 +180,7 @@ export function ContractApprovalPortalView({
 
   async function handleSubmitApproval(e: FormEvent) {
     e.preventDefault();
-    if (submitting || isLocked) return;
+    if (submitting || isLocked || !isVerifiedSeal) return;
 
     const cleanName = signerName.trim();
     if (cleanName.length < 2) {
@@ -311,6 +312,15 @@ export function ContractApprovalPortalView({
           {contract.subtitle ? ` · ${contract.subtitle}` : ''}
         </p>
 
+        {!isVerifiedSeal && (
+          <div
+            role="alert"
+            className="mt-4 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-[13.5px] font-medium text-rose-600 dark:text-rose-300"
+          >
+            This document could not be verified. Signing and PDF download are disabled—please ask {data.freelancerName} to resend a fresh approval link.
+          </div>
+        )}
+
         <div className="bg-subtle/75 mt-5 rounded-[20px] border border-[var(--border-subtle)] p-4 sm:p-5">
           <p className="text-[14.5px] leading-relaxed text-[var(--text-main)]">
             {data.introMessage}
@@ -333,12 +343,14 @@ export function ContractApprovalPortalView({
             </p>
             <ul className="mt-4 space-y-2.5">
               {contract.deliverables.map((del) => {
-                const checked = selectedDeliverables.has(del.id);
+                const isExcluded = !del.included;
+                const checked = del.included && selectedDeliverables.has(del.id);
+                const disabled = isLocked || isExcluded || !isVerifiedSeal;
                 return (
                   <li key={del.id}>
                     <label
                       className={`flex items-start gap-3 rounded-2xl border p-3.5 text-[14px] transition ${
-                        isLocked ? 'cursor-default' : 'cursor-pointer'
+                        disabled ? 'cursor-default opacity-75' : 'cursor-pointer'
                       } ${
                         checked
                           ? 'border-emerald-500/35 bg-emerald-500/5'
@@ -348,11 +360,20 @@ export function ContractApprovalPortalView({
                       <input
                         type="checkbox"
                         checked={checked}
-                        disabled={isLocked}
-                        onChange={() => toggleDeliverable(del.id)}
+                        disabled={disabled}
+                        onChange={() => {
+                          if (!isExcluded) toggleDeliverable(del.id);
+                        }}
                         className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
                       />
-                      <span className="leading-relaxed">{del.title}</span>
+                      <span className="leading-relaxed">
+                        {del.title}
+                        {isExcluded && (
+                          <span className="ml-2 font-mono text-[11px] uppercase tracking-wider text-muted">
+                            (Excluded)
+                          </span>
+                        )}
+                      </span>
                     </label>
                   </li>
                 );
@@ -629,7 +650,7 @@ export function ContractApprovalPortalView({
               </p>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || !isVerifiedSeal}
                 className="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#18181b] px-6 py-2.5 text-[14px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60 dark:bg-white dark:text-[#0b0b0f]"
               >
                 {submitting ? (

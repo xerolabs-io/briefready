@@ -253,7 +253,10 @@ export async function loadPublicClarificationLink(
     row.linkType === 'contract_approval' ? 'contract_approval' : 'clarification';
 
   let contractDocument: PublicContractDocument | null = null;
-  if (resolvedLinkType === 'contract_approval' && row.documentId) {
+  if (resolvedLinkType === 'contract_approval') {
+    if (!row.documentId) {
+      return { state: 'not_found' };
+    }
     const [rawDoc] = await db
       .select()
       .from(projectDocuments)

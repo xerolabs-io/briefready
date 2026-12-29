@@ -82,6 +82,8 @@ test('sanitizeRelativeRedirectUrl prevents open redirects', async () => {
   assert.equal(sanitizeRelativeRedirectUrl('https://evil.com/phish'), '/dashboard');
   assert.equal(sanitizeRelativeRedirectUrl('//evil.com/phish'), '/dashboard');
   assert.equal(sanitizeRelativeRedirectUrl('/\\evil.com'), '/dashboard');
+  assert.equal(sanitizeRelativeRedirectUrl('/\t/evil.com'), '/dashboard');
+  assert.equal(sanitizeRelativeRedirectUrl('/\n//evil.com'), '/dashboard');
   assert.equal(sanitizeRelativeRedirectUrl(undefined, '/plans'), '/plans');
 });
 

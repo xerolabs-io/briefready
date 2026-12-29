@@ -74,4 +74,39 @@ test('active-workspace-cookie signs, verifies for matching Clerk userId, and rej
     null,
   );
   assert.equal(await verifyActiveWorkspaceCookieValue(undefined, userId), null);
+  assert.equal(token.split('.').length, 4);
+});
+
+test('active-workspace-cookie rejects expired timestamps and works with INTEGRITY_SECRET when DEMO_SESSION_SECRET is unset', async () => {
+  const prevDemo = process.env.DEMO_SESSION_SECRET;
+  const prevIntegrity = process.env.INTEGRITY_SECRET;
+  try {
+    delete process.env.DEMO_SESSION_SECRET;
+    process.env.INTEGRITY_SECRET = 'test-integrity-secret-for-workspace-cookie-32c!';
+    const {
+      createActiveWorkspaceCookieValue,
+      verifyActiveWorkspaceCookieValue,
+    } = await import('../src/lib/active-workspace-cookie');
+
+    const wsId = '01944000-0000-7000-8000-000000000888';
+    const userId = 'user_clerk999';
+    const token = await createActiveWorkspaceCookieValue(wsId, userId);
+    assert.deepEqual(await verifyActiveWorkspaceCookieValue(token, userId), {
+      workspaceId: wsId,
+      userId,
+    });
+
+    // Tampering expiration timestamp invalidates signature
+    const [w, u, exp, s] = token.split('.');
+    const alteredExp = String(Number(exp) + 100);
+    assert.equal(
+      await verifyActiveWorkspaceCookieValue(`${w}.${u}.${alteredExp}.${s}`, userId),
+      null,
+    );
+  } finally {
+    if (prevDemo !== undefined) process.env.DEMO_SESSION_SECRET = prevDemo;
+    else delete process.env.DEMO_SESSION_SECRET;
+    if (prevIntegrity !== undefined) process.env.INTEGRITY_SECRET = prevIntegrity;
+    else delete process.env.INTEGRITY_SECRET;
+  }
 });

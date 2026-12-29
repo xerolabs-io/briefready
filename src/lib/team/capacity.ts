@@ -71,12 +71,18 @@ function classifyUtilization(
   return { utilizationPct, status: 'available' };
 }
 
+function toNonNegativeHours(value: number | null | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : 0;
+}
+
 /**
  * Computes per-teammate and agency-wide weekly capacity utilization from
  * open tasks (`status !== 'done'`) and committed active projects.
  * Task hours on a project count once; if a committed project has remaining
- * estimated hours beyond its open tasks, the difference is attributed to
- * `project.leadMemberId` (or `unassignedHours` when no lead is set).
+ * estimated hours beyond its tasks (open + completed), the difference is
+ * attributed to `project.leadMemberId` (or `unassignedHours` when no lead is set).
  */
 export function computeAgencyCapacity(
   members: readonly SerializedTeamMember[],
@@ -84,20 +90,30 @@ export function computeAgencyCapacity(
   tasks: readonly CapacityTaskInput[],
 ): AgencyCapacitySummary {
   const memberIds = new Set(members.map((m) => m.id));
+  const closedProjectIds = new Set(
+    projects
+      .filter(
+        (p) => p.triageStatus === 'completed' || p.triageStatus === 'archived',
+      )
+      .map((p) => p.id),
+  );
   const assignedTaskHoursByMember = new Map<string, number>();
   const openTaskCountByMember = new Map<string, number>();
-  const openTaskHoursByProject = new Map<string, number>();
+  const allTaskHoursByProject = new Map<string, number>();
   let unassignedTaskHours = 0;
 
   for (const task of tasks) {
-    if (task.status === 'done') continue;
-    const hrs = Math.max(0, task.estimatedHours || 0);
+    if (task.projectId && closedProjectIds.has(task.projectId)) continue;
+
+    const hrs = toNonNegativeHours(task.estimatedHours);
     if (task.projectId) {
-      openTaskHoursByProject.set(
+      allTaskHoursByProject.set(
         task.projectId,
-        (openTaskHoursByProject.get(task.projectId) ?? 0) + hrs,
+        (allTaskHoursByProject.get(task.projectId) ?? 0) + hrs,
       );
     }
+    if (task.status === 'done') continue;
+
     if (task.assigneeMemberId && memberIds.has(task.assigneeMemberId)) {
       assignedTaskHoursByMember.set(
         task.assigneeMemberId,
@@ -117,10 +133,7 @@ export function computeAgencyCapacity(
   let unassignedProjectHours = 0;
 
   for (const project of projects) {
-    if (
-      project.triageStatus === 'completed' ||
-      project.triageStatus === 'archived'
-    ) {
+    if (closedProjectIds.has(project.id)) {
       continue;
     }
     if (project.leadMemberId && memberIds.has(project.leadMemberId)) {
@@ -131,11 +144,10 @@ export function computeAgencyCapacity(
     }
     if (!project.isCommitted) continue;
 
-    const projEst = Math.max(
-      0,
-      project.estimatedHoursMax ?? project.estimatedHoursMin ?? 0,
+    const projEst = toNonNegativeHours(
+      project.estimatedHoursMax ?? project.estimatedHoursMin,
     );
-    const taskSum = openTaskHoursByProject.get(project.id) ?? 0;
+    const taskSum = allTaskHoursByProject.get(project.id) ?? 0;
     const remainingBuffer = Math.max(0, projEst - taskSum);
     if (remainingBuffer <= 0) continue;
 
@@ -234,7 +246,7 @@ export function simulateBriefImpact(
   estimatedNewHours: number,
   targetMemberId?: string | null,
 ): BriefImpactPreview {
-  const extra = Math.max(0, estimatedNewHours);
+  const extra = toNonNegativeHours(estimatedNewHours);
   const overloadedMembers = summary.members.filter(
     (m) => m.status === 'overloaded',
   );

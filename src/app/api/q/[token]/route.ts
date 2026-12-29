@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gte, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, isDatabaseConfigured } from '@/db';
 import {
@@ -19,8 +19,8 @@ import { newId } from '@/lib/ids';
 import {
   computeSignatureDigest,
   signProjectDocument,
-  verifyProjectDocument,
 } from '@/lib/security/integrity';
+import { annotateDocumentIntegrity } from '@/lib/security/integrity-views';
 import {
   checkRateLimit,
   PORTAL_TOKEN_POOL,
@@ -80,6 +80,17 @@ const submitContractApprovalSchema = z.object({
 });
 
 class AlreadySubmittedError extends Error {}
+
+class ContractPortalError extends Error {
+  status: number;
+  code: string;
+
+  constructor(message: string, status: number, code = 'CONTRACT_ERROR') {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
 export async function GET(
   req: Request,
@@ -288,6 +299,10 @@ export async function POST(
               and(
                 eq(clarificationLinks.id, linkRow.id),
                 eq(clarificationLinks.status, 'active'),
+                or(
+                  isNull(clarificationLinks.expiresAt),
+                  gte(clarificationLinks.expiresAt, now),
+                ),
               ),
             )
             .returning({ id: clarificationLinks.id });
@@ -308,44 +323,50 @@ export async function POST(
             .limit(1);
 
           if (!rawDoc) {
-            throw new Error('Contract document not found');
+            throw new ContractPortalError(
+              'Linked scope contract was not found.',
+              404,
+              'CONTRACT_NOT_FOUND',
+            );
           }
           const existingDoc = decryptProjectDocumentRow(rawDoc);
 
-          const existingSealStatus = verifyProjectDocument({
-            workspaceId: existingDoc.workspaceId,
-            projectId: existingDoc.projectId,
-            docType: existingDoc.docType,
-            title: existingDoc.title,
-            subtitle: existingDoc.subtitle,
-            sectionsJson: existingDoc.sectionsJson,
-            deliverablesJson: existingDoc.deliverablesJson,
-            milestonesJson: existingDoc.milestonesJson,
-            disclaimer: existingDoc.disclaimer,
-            signedByName: existingDoc.signedByName ?? null,
-            signedByRole: existingDoc.signedByRole ?? null,
-            signedAtIso: existingDoc.signedAt
-              ? existingDoc.signedAt.toISOString()
-              : null,
-            signatureHash: existingDoc.signedAt
-              ? computeSignatureDigest(existingDoc.signatureDataUrl)
-              : null,
-            integritySig: existingDoc.integritySig,
-          });
+          if (existingDoc.isScopeLocked) {
+            throw new ContractPortalError(
+              'This scope contract has already been signed and locked.',
+              409,
+              'ALREADY_LOCKED',
+            );
+          }
 
-          if (existingSealStatus === 'tampered') {
-            throw new Error('Contract integrity verification failed.');
+          const annotatedExisting = annotateDocumentIntegrity(existingDoc);
+          if (annotatedExisting.integrityStatus !== 'verified') {
+            throw new ContractPortalError(
+              'Contract failed integrity verification and cannot be signed.',
+              403,
+              'INTEGRITY_CHECK_FAILED',
+            );
           }
 
           const acceptedSet = approvalData.acceptedDeliverableIds
             ? new Set(approvalData.acceptedDeliverableIds)
             : null;
-          const nextDeliverables = (existingDoc.deliverablesJson ?? []).map(
-            (d) =>
-              acceptedSet
-                ? { ...d, included: acceptedSet.has(d.id) }
-                : d,
+          const originalDeliverables = existingDoc.deliverablesJson ?? [];
+          const nextDeliverables = originalDeliverables.map((d) =>
+            d.included && acceptedSet
+              ? { ...d, included: acceptedSet.has(d.id) }
+              : d,
           );
+          if (
+            originalDeliverables.some((d) => d.included) &&
+            nextDeliverables.every((d) => !d.included)
+          ) {
+            throw new ContractPortalError(
+              'Select at least one agreed deliverable before signing.',
+              400,
+              'DELIVERABLE_REQUIRED',
+            );
+          }
 
           const freelancerSignedAtIso = existingDoc.signedAt
             ? existingDoc.signedAt.toISOString()
@@ -443,6 +464,12 @@ export async function POST(
             { status: 409 },
           );
         }
+        if (error instanceof ContractPortalError) {
+          return Response.json(
+            { error: error.message, code: error.code },
+            { status: error.status },
+          );
+        }
         throw error;
       }
 
@@ -512,6 +539,10 @@ export async function POST(
             and(
               eq(clarificationLinks.id, linkRow.id),
               eq(clarificationLinks.status, 'active'),
+              or(
+                isNull(clarificationLinks.expiresAt),
+                gte(clarificationLinks.expiresAt, now),
+              ),
             ),
           )
           .returning({ id: clarificationLinks.id });

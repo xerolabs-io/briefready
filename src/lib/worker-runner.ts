@@ -40,6 +40,23 @@ import {
 import { TimeoutError, withTimeout } from '@/lib/security/resilience';
 import { completeWorkerJob, failWorkerJob } from '@/lib/worker-queue';
 
+export class WorkerLockLostError extends Error {
+  readonly code = 'WORKER_LOCK_LOST';
+
+  constructor(jobId: string) {
+    super(`Worker lock lost for job ${jobId}`);
+    this.name = 'WorkerLockLostError';
+  }
+}
+
+function throwIfAborted(signal: AbortSignal | undefined, operation: string) {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new TimeoutError(operation, 45_000);
+  }
+}
+
 async function executeResolveClientReplyJob(
   job: WorkerJob,
   signal?: AbortSignal,
@@ -163,11 +180,8 @@ async function executeResolveClientReplyJob(
   }
 
   await db.transaction(async (tx) => {
-    if (signal?.aborted) {
-      throw signal.reason instanceof Error
-        ? signal.reason
-        : new TimeoutError('worker_job:resolve_client_reply', 45_000);
-    }
+    throwIfAborted(signal, 'worker_job:resolve_client_reply');
+    await tx.execute(sql`SET LOCAL statement_timeout = '35000'`);
 
     const [activeLock] = await tx
       .select({ id: workerJobs.id })
@@ -182,7 +196,9 @@ async function executeResolveClientReplyJob(
       .for('update')
       .limit(1);
 
-    if (!activeLock) return;
+    if (!activeLock) {
+      throw new WorkerLockLostError(job.id);
+    }
 
     const [rawLatestProject] = await tx
       .select()
@@ -540,6 +556,8 @@ async function executeResolveClientReplyJob(
       metadataJson: encMessage.metadataJson as Record<string, unknown>,
       createdAt: now,
     });
+
+    throwIfAborted(signal, 'worker_job:resolve_client_reply');
   });
 }
 
@@ -571,11 +589,8 @@ async function executeAnalyzeBriefJob(
   }
 
   await db.transaction(async (tx) => {
-    if (signal?.aborted) {
-      throw signal.reason instanceof Error
-        ? signal.reason
-        : new TimeoutError('worker_job:analyze_brief', 45_000);
-    }
+    throwIfAborted(signal, 'worker_job:analyze_brief');
+    await tx.execute(sql`SET LOCAL statement_timeout = '35000'`);
 
     const [activeLock] = await tx
       .select({ id: workerJobs.id })
@@ -590,7 +605,9 @@ async function executeAnalyzeBriefJob(
       .for('update')
       .limit(1);
 
-    if (!activeLock) return;
+    if (!activeLock) {
+      throw new WorkerLockLostError(job.id);
+    }
 
     const [rawLatestProject] = await tx
       .select()
@@ -776,6 +793,8 @@ async function executeAnalyzeBriefJob(
       integritySig,
       createdAt: now,
     });
+
+    throwIfAborted(signal, 'worker_job:analyze_brief');
   });
 }
 
@@ -841,12 +860,15 @@ export async function processClaimedWorkerJobById(
 
   try {
     await processWorkerJob(job);
-    await completeWorkerJob(job.id);
-    return 'completed';
+    const markedCompleted = await completeWorkerJob(job.id, job.workerId);
+    return markedCompleted ? 'completed' : 'skipped';
   } catch (error) {
+    if (error instanceof WorkerLockLostError) {
+      return 'skipped';
+    }
     const message = error instanceof Error ? error.message : 'Worker job failed';
     console.error(`Worker job ${job.id} (${job.jobType}) failed:`, error);
-    const nextState = await failWorkerJob(job.id, message);
+    const nextState = await failWorkerJob(job.id, message, job.workerId);
     return nextState === 'pending' ? 'pending_retry' : 'failed';
   }
 }

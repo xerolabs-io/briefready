@@ -204,9 +204,12 @@ export async function claimNextWorkerJob(
   return result.rows[0] ?? null;
 }
 
-export async function completeWorkerJob(jobId: string): Promise<void> {
+export async function completeWorkerJob(
+  jobId: string,
+  workerId?: string | null,
+): Promise<boolean> {
   const db = getDb();
-  await db
+  const updated = await db
     .update(workerJobs)
     .set({
       status: 'completed',
@@ -215,24 +218,41 @@ export async function completeWorkerJob(jobId: string): Promise<void> {
       lockedAt: null,
       lastError: null,
     })
-    .where(eq(workerJobs.id, jobId));
+    .where(
+      and(
+        eq(workerJobs.id, jobId),
+        eq(workerJobs.status, 'processing'),
+        workerId ? eq(workerJobs.workerId, workerId) : sql`true`,
+      ),
+    )
+    .returning({ id: workerJobs.id });
+  return updated.length > 0;
 }
 
 export async function failWorkerJob(
   jobId: string,
   errorMessage: string,
+  workerId?: string | null,
 ): Promise<'pending' | 'failed'> {
   const db = getDb();
   const [existing] = await db
     .select({
       attempts: workerJobs.attempts,
       maxAttempts: workerJobs.maxAttempts,
+      status: workerJobs.status,
+      workerId: workerJobs.workerId,
     })
     .from(workerJobs)
     .where(eq(workerJobs.id, jobId))
     .limit(1);
 
   if (!existing) return 'failed';
+  if (
+    existing.status !== 'processing' ||
+    (workerId && existing.workerId !== workerId)
+  ) {
+    return existing.status === 'pending' ? 'pending' : 'failed';
+  }
 
   const maxPendingRes = await db.execute<{ maxNextRunAt: Date | null }>(sql`
     select max(next_run_at) as "maxNextRunAt"
@@ -260,7 +280,13 @@ export async function failWorkerJob(
       workerId: null,
       lockedAt: null,
     })
-    .where(eq(workerJobs.id, jobId));
+    .where(
+      and(
+        eq(workerJobs.id, jobId),
+        eq(workerJobs.status, 'processing'),
+        workerId ? eq(workerJobs.workerId, workerId) : sql`true`,
+      ),
+    );
 
   return decision.status;
 }
