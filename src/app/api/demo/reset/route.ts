@@ -31,20 +31,22 @@ export async function POST(request: Request) {
   try {
     const db = getDb();
     const now = new Date();
-    await db
-      .delete(billingInvoices)
-      .where(eq(billingInvoices.workspaceId, guard.ctx.workspace.id));
-    await db
-      .update(workspaces)
-      .set({
-        planTier: 'starter',
-        billingInterval: 'monthly',
-        planStatus: 'active',
-        billingEmail: null,
-        planUpdatedAt: now,
-        updatedAt: now,
-      })
-      .where(eq(workspaces.id, guard.ctx.workspace.id));
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(billingInvoices)
+        .where(eq(billingInvoices.workspaceId, guard.ctx.workspace.id));
+      await tx
+        .update(workspaces)
+        .set({
+          planTier: 'starter',
+          billingInterval: 'monthly',
+          planStatus: 'active',
+          billingEmail: null,
+          planUpdatedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(workspaces.id, guard.ctx.workspace.id));
+    });
 
     await seedDemoWorkspaceProjects(guard.ctx.workspace.id, db);
 

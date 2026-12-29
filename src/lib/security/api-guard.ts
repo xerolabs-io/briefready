@@ -95,6 +95,15 @@ export async function requireSecuredWorkspaceRequest(
       signature,
     };
   } catch (error) {
+    if (
+      error &&
+      typeof error === 'object' &&
+      'digest' in error &&
+      (error as { digest?: unknown }).digest === 'HANGING_PROMISE_REJECTION'
+    ) {
+      throw error;
+    }
+
     if (error instanceof SignatureAuthError) {
       return {
         ok: false,

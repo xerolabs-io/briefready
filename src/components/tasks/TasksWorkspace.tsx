@@ -19,6 +19,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import { NewTaskModal } from '@/components/tasks/NewTaskModal';
 import { NotesWorkspace } from '@/components/tasks/NotesWorkspace';
@@ -140,8 +141,10 @@ export function TasksWorkspace({
   committedHours,
   renderedAtIso,
 }: TasksWorkspaceProps) {
+  const router = useRouter();
   const [tasksList, setTasksList] = useState<WorkspaceTaskRow[]>(initialTasks);
   const [notesList, setNotesList] = useState<WorkspaceNoteRow[]>(initialNotes);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [view, setView] = useState<WorkspaceView>('list');
   const [searchQuery, setSearchQuery] = useState('');
@@ -190,8 +193,8 @@ export function TasksWorkspace({
   );
 
   const teamCapacity: AgencyCapacitySummary = useMemo(
-    () => computeAgencyCapacity(teamMembers, [], tasksList),
-    [teamMembers, tasksList],
+    () => computeAgencyCapacity(teamMembers, projects, tasksList),
+    [teamMembers, projects, tasksList],
   );
 
   const filteredTasks = useMemo(() => {
@@ -271,19 +274,30 @@ export function TasksWorkspace({
     dueDateIso: string | null;
     notes: string | null;
   }): Promise<boolean> {
-    const res = await signedFetch('/api/tasks', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
+    setActionError(null);
+    try {
+      const res = await signedFetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
 
-    if (!res.ok) return false;
-    const data = (await res.json()) as { task?: WorkspaceTaskRow };
-    if (data.task) {
-      setTasksList((prev) => [...prev, data.task!]);
-      return true;
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setActionError(err.error || 'Could not create task.');
+        return false;
+      }
+      const data = (await res.json()) as { task?: WorkspaceTaskRow };
+      if (data.task) {
+        setTasksList((prev) => [...prev, data.task!]);
+        router.refresh();
+        return true;
+      }
+      return false;
+    } catch {
+      setActionError('Network error while creating task.');
+      return false;
     }
-    return false;
   }
 
   async function handleInlineAdd(e: FormEvent, status: TaskStatus) {
@@ -380,13 +394,36 @@ export function TasksWorkspace({
       }),
     );
 
-    const res = await signedFetch(`/api/tasks/${taskId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    setActionError(null);
+    try {
+      const res = await signedFetch(`/api/tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
 
-    if (!res.ok) {
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setActionError(err.error || 'Could not update task.');
+        if (previous) {
+          setTasksList((prev) =>
+            prev.map((t) => (t.id === taskId ? previous : t)),
+          );
+        }
+        return null;
+      }
+
+      const data = (await res.json()) as { task?: WorkspaceTaskRow };
+      if (data.task) {
+        setTasksList((prev) =>
+          prev.map((t) => (t.id === taskId ? data.task! : t)),
+        );
+        router.refresh();
+        return data.task;
+      }
+      return null;
+    } catch {
+      setActionError('Network error while updating task.');
       if (previous) {
         setTasksList((prev) =>
           prev.map((t) => (t.id === taskId ? previous : t)),
@@ -394,22 +431,22 @@ export function TasksWorkspace({
       }
       return null;
     }
-
-    const data = (await res.json()) as { task?: WorkspaceTaskRow };
-    if (data.task) {
-      setTasksList((prev) =>
-        prev.map((t) => (t.id === taskId ? data.task! : t)),
-      );
-      return data.task;
-    }
-    return null;
   }
 
   async function handleDeleteTask(taskId: string) {
-    const res = await signedFetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
-    if (res.ok) {
+    setActionError(null);
+    try {
+      const res = await signedFetch(`/api/tasks/${taskId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setActionError(err.error || 'Could not delete task.');
+        return;
+      }
       setTasksList((prev) => prev.filter((t) => t.id !== taskId));
       setActiveTaskId((prev) => (prev === taskId ? null : prev));
+      router.refresh();
+    } catch {
+      setActionError('Network error while deleting task.');
     }
   }
 
@@ -418,55 +455,86 @@ export function TasksWorkspace({
     category?: NoteCategory;
     projectId?: string | null;
   }): Promise<WorkspaceNoteRow | null> {
-    const res = await signedFetch('/api/notes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: input?.title ?? 'Untitled Note',
-        category: input?.category ?? 'general',
-        projectId: input?.projectId ?? null,
-      }),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { note?: WorkspaceNoteRow };
-    if (data.note) {
-      setNotesList((prev) => [data.note!, ...prev]);
-      return data.note;
+    setActionError(null);
+    try {
+      const res = await signedFetch('/api/notes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: input?.title ?? 'Untitled Note',
+          category: input?.category ?? 'general',
+          projectId: input?.projectId ?? null,
+        }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setActionError(err.error || 'Could not create note.');
+        return null;
+      }
+      const data = (await res.json()) as { note?: WorkspaceNoteRow };
+      if (data.note) {
+        setNotesList((prev) => [data.note!, ...prev]);
+        router.refresh();
+        return data.note;
+      }
+      return null;
+    } catch {
+      setActionError('Network error while creating note.');
+      return null;
     }
-    return null;
   }
 
   async function handlePatchNote(
     noteId: string,
     payload: Record<string, unknown>,
   ): Promise<WorkspaceNoteRow | null> {
-    const res = await signedFetch(`/api/notes/${noteId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { note?: WorkspaceNoteRow };
-    if (data.note) {
-      setNotesList((prev) => {
-        const next = prev.map((n) => (n.id === noteId ? data.note! : n));
-        return [...next].sort((a, b) => {
-          if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-          return (
-            new Date(b.updatedAtIso).getTime() -
-            new Date(a.updatedAtIso).getTime()
-          );
-        });
+    setActionError(null);
+    try {
+      const res = await signedFetch(`/api/notes/${noteId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       });
-      return data.note;
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setActionError(err.error || 'Could not save note changes.');
+        return null;
+      }
+      const data = (await res.json()) as { note?: WorkspaceNoteRow };
+      if (data.note) {
+        setNotesList((prev) => {
+          const next = prev.map((n) => (n.id === noteId ? data.note! : n));
+          return [...next].sort((a, b) => {
+            if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+            return (
+              new Date(b.updatedAtIso).getTime() -
+              new Date(a.updatedAtIso).getTime()
+            );
+          });
+        });
+        router.refresh();
+        return data.note;
+      }
+      return null;
+    } catch {
+      setActionError('Network error while saving note.');
+      return null;
     }
-    return null;
   }
 
   async function handleDeleteNote(noteId: string) {
-    const res = await signedFetch(`/api/notes/${noteId}`, { method: 'DELETE' });
-    if (res.ok) {
+    setActionError(null);
+    try {
+      const res = await signedFetch(`/api/notes/${noteId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setActionError(err.error || 'Could not delete note.');
+        return;
+      }
       setNotesList((prev) => prev.filter((n) => n.id !== noteId));
+      router.refresh();
+    } catch {
+      setActionError('Network error while deleting note.');
     }
   }
 
@@ -487,6 +555,22 @@ export function TasksWorkspace({
 
   return (
     <div className="home-enter space-y-5">
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-[13.5px] font-medium text-rose-700 dark:text-rose-300"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="cursor-pointer underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Top Header & Weekly Commitment Snapshot */}
       <section className="flex flex-col gap-6 rounded-2xl border border-[var(--t-hairline)] bg-[var(--t-surface-card)] p-6 shadow-[var(--t-shadow-card)] md:p-8">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
@@ -990,6 +1074,7 @@ export function TasksWorkspace({
                                   <Link
                                     href={`/q/${projInfo.activeLinkToken}`}
                                     target="_blank"
+                                    rel="noopener noreferrer"
                                     className="text-[12px] font-medium text-[var(--t-warning)] hover:underline"
                                   >
                                     Client link

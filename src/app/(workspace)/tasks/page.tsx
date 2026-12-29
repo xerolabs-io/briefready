@@ -104,6 +104,9 @@ async function TasksContent() {
     clientName: p.clientName,
     triageStatus: p.triageStatus,
     isCommitted: p.isCommitted,
+    estimatedHoursMin: p.estimatedHoursMin,
+    estimatedHoursMax: p.estimatedHoursMax,
+    leadMemberId: p.leadMemberId ?? null,
     activeLinkToken: activeTokenByProject.get(p.id) ?? null,
   }));
 

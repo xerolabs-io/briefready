@@ -251,7 +251,12 @@ export async function POST(
         await db
           .update(clarificationLinks)
           .set({ status: 'expired' })
-          .where(eq(clarificationLinks.id, linkRow.id));
+          .where(
+            and(
+              eq(clarificationLinks.id, linkRow.id),
+              eq(clarificationLinks.status, 'active'),
+            ),
+          );
       }
       return Response.json(
         { error: 'This link has expired.' },
@@ -502,6 +507,13 @@ export async function POST(
       })
       .from(clarificationQuestions)
       .where(eq(clarificationQuestions.linkId, linkRow.id));
+
+    if (roundQuestions.length === 0) {
+      return Response.json(
+        { error: 'This clarification link has no active questions to answer.' },
+        { status: 400 },
+      );
+    }
 
     const answerMap = new Map(
       parsed.data.answers.map((a) => [a.questionId, a.answerText]),

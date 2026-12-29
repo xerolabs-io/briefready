@@ -66,7 +66,10 @@ export async function GET(request: NextRequest) {
     .map((p) => {
       const pItems = items.filter((i) => i.projectId === p.id);
       const activeLink = links.find(
-        (l) => l.projectId === p.id && l.status === 'active',
+        (l) =>
+          l.projectId === p.id &&
+          l.status === 'active' &&
+          l.linkType !== 'contract_approval',
       );
       return {
         ...p,

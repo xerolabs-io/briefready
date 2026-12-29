@@ -8,6 +8,7 @@ import {
   tasks,
   workspaceInvites,
   workspaceMembers,
+  workspaceSigningKeys,
 } from '@/db/schema';
 import {
   ACTIVE_WORKSPACE_COOKIE_MAX_AGE_SECONDS,
@@ -369,6 +370,33 @@ export async function POST(request: Request) {
         .update(workspaceMembers)
         .set({ status: 'removed', updatedAt: now })
         .where(eq(workspaceMembers.id, target.id));
+
+      await tx
+        .update(workspaceInvites)
+        .set({ status: 'revoked' })
+        .where(
+          and(
+            eq(workspaceInvites.workspaceId, ctx.workspace.id),
+            eq(workspaceInvites.invitedByMemberId, target.id),
+            eq(workspaceInvites.status, 'pending'),
+          ),
+        );
+
+      if (target.clerkUserId) {
+        await tx
+          .update(workspaceSigningKeys)
+          .set({ status: 'revoked', revokedAt: now })
+          .where(
+            and(
+              eq(workspaceSigningKeys.workspaceId, ctx.workspace.id),
+              eq(
+                workspaceSigningKeys.actorScope,
+                `clerk:${target.clerkUserId}`,
+              ),
+              eq(workspaceSigningKeys.status, 'active'),
+            ),
+          );
+      }
     });
   }
 

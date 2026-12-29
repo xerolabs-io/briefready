@@ -239,6 +239,10 @@ function NotePageEditor({
                 type="button"
                 onClick={async () => {
                   hasPendingRef.current = false;
+                  if (debounceRef.current) {
+                    window.clearTimeout(debounceRef.current);
+                    debounceRef.current = null;
+                  }
                   await onDeleteNote(note.id);
                   setConfirmDelete(false);
                 }}

@@ -29,8 +29,9 @@ export function DemoBannerActions() {
     try {
       await fetch('/api/demo/exit', { method: 'POST' });
       await clearLocalSigningKey().catch(() => undefined);
-      router.replace('/');
-      router.refresh();
+      // Full reload clears Next.js Client Router Cache for private workspace routes.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign('/');
     } finally {
       setBusy(null);
     }

@@ -187,8 +187,9 @@ export function InvoiceReceiptModal({
           </button>
           <button
             type="button"
+            disabled={invoice.integrityStatus !== 'verified'}
             onClick={() => downloadBillingInvoicePdf(invoice)}
-            className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-5 py-2 text-[13.5px] font-semibold text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
+            className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-[var(--t-primary)] px-5 py-2 text-[13.5px] font-semibold text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>Download PDF Bill</span>

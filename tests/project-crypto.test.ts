@@ -390,6 +390,16 @@ test('double encryption is rejected cleanly, legacy plaintext passes through, an
       decryptProjectFields({ id, workspaceId: ws, title: b64Enc.title }).title,
       'Base64 secret works',
     );
+
+    // Arbitrary user text starting with "enc:v1:" is NOT rejected as ciphertext
+    const literalPrefixed = encryptProjectFields(id, ws, {
+      title: 'enc:v1:user-note-example',
+    });
+    assert.equal(
+      decryptProjectFields({ id, workspaceId: ws, title: literalPrefixed.title })
+        .title,
+      'enc:v1:user-note-example',
+    );
   } finally {
     (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
     process.env.DATA_ENCRYPTION_KEY = prevKey;

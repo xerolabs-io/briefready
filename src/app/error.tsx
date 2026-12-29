@@ -24,8 +24,7 @@ export default function AppError({
           We couldn&apos;t load your workspace
         </h1>
         <p className="mt-3 text-[14.5px] leading-relaxed text-muted">
-          {error.message ||
-            'A temporary connection error prevented BriefReady from loading workspace data.'}
+          A temporary connection error prevented BriefReady from loading your workspace. Please try again in a moment.
         </p>
 
         <div className="mt-6 flex flex-wrap items-center gap-3">

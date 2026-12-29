@@ -45,5 +45,8 @@ export interface TaskProjectOption {
   clientName: string;
   triageStatus: string;
   isCommitted: boolean;
+  estimatedHoursMin: number | null;
+  estimatedHoursMax: number | null;
+  leadMemberId: string | null;
   activeLinkToken: string | null;
 }

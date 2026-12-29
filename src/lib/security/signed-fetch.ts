@@ -41,10 +41,67 @@ function resolveUrlString(input: RequestInfo | URL): string {
   return input.url;
 }
 
-function extractRawBodyString(init?: RequestInit): string {
-  if (!init?.body) return '';
-  if (typeof init.body === 'string') return init.body;
-  return String(init.body);
+async function extractBodyDetails(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<{
+  method: string;
+  rawBody: string;
+  bodyToSend: BodyInit | null | undefined;
+  headers: Headers;
+}> {
+  if (input instanceof Request) {
+    const method = (init?.method ?? input.method ?? 'GET').toUpperCase();
+    const headers = new Headers(input.headers);
+    if (init?.headers) {
+      new Headers(init.headers).forEach((val, key) => headers.set(key, val));
+    }
+    if (init?.body !== undefined) {
+      const { rawText, serialized } = serializeBodyInit(init.body);
+      return { method, rawBody: rawText, bodyToSend: serialized, headers };
+    }
+    if (method === 'GET' || method === 'HEAD') {
+      return { method, rawBody: '', bodyToSend: undefined, headers };
+    }
+    const clonedText = await input.clone().text().catch(() => '');
+    return {
+      method,
+      rawBody: clonedText,
+      bodyToSend: clonedText || undefined,
+      headers,
+    };
+  }
+
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const headers = new Headers(init?.headers);
+  const { rawText, serialized } = serializeBodyInit(init?.body);
+  return { method, rawBody: rawText, bodyToSend: serialized, headers };
+}
+
+function serializeBodyInit(body: BodyInit | null | undefined): {
+  rawText: string;
+  serialized: BodyInit | null | undefined;
+} {
+  if (body === null || body === undefined) {
+    return { rawText: '', serialized: body };
+  }
+  if (typeof body === 'string') {
+    return { rawText: body, serialized: body };
+  }
+  if (body instanceof URLSearchParams) {
+    const str = body.toString();
+    return { rawText: str, serialized: str };
+  }
+  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+    const copy =
+      body instanceof ArrayBuffer
+        ? new Uint8Array(body).slice()
+        : new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice();
+    const decoded = new TextDecoder('utf-8').decode(copy);
+    return { rawText: decoded, serialized: copy };
+  }
+  const str = String(body);
+  return { rawText: str, serialized: str };
 }
 
 /**
@@ -62,19 +119,21 @@ export async function signedFetch(
   }
 
   const url = resolveUrlString(input);
-  const method = (init?.method ?? 'GET').toUpperCase();
-  const rawBody = extractRawBodyString(init);
+  const { method, rawBody, bodyToSend, headers: baseHeaders } =
+    await extractBodyDetails(input, init);
 
   async function sendOnce(): Promise<{ response: Response; keyId: string }> {
     const signer = await getOrCreateDeviceKeyRecord();
     const sigHeaders = await signer.signHeaders(method, url, rawBody);
-    const mergedHeaders = new Headers(init?.headers);
+    const mergedHeaders = new Headers(baseHeaders);
     for (const [key, val] of Object.entries(sigHeaders)) {
       mergedHeaders.set(key, val);
     }
 
-    const res = await fetch(input, {
+    const res = await fetch(url, {
       ...init,
+      method,
+      body: method === 'GET' || method === 'HEAD' ? undefined : bodyToSend,
       headers: mergedHeaders,
     });
     if (res.ok && method !== 'GET' && method !== 'HEAD') {
@@ -134,13 +193,14 @@ export async function signedFetch(
       await clearLocalSigningKey(failedKeyId);
     }
     try {
-      const { response: retryResponse } = await sendOnce();
+      const { response: retryResponse, keyId: retryKeyId } = await sendOnce();
       if (retryResponse.status === 401) {
         const retryBody = (await retryResponse
           .clone()
           .json()
           .catch(() => ({}))) as { code?: string; error?: string };
         if (decideSignedFetch401Action(retryBody.code) === 'reauth') {
+          await clearLocalSigningKey(retryKeyId);
           emitSecurityEvent({
             type: 'reauth_required',
             code: retryBody.code!,

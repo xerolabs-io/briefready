@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { AgencyCapacityBalancer } from '@/components/dashboard/AgencyCapacityBalancer';
 import {
@@ -98,6 +99,7 @@ export function DashboardOverview({
   teamMembers = [],
   isDemo = false,
 }: DashboardOverviewProps) {
+  const router = useRouter();
   const [modalOpen, setModalOpen] = useState(false);
   const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [membersList, setMembersList] =
@@ -338,7 +340,13 @@ export function DashboardOverview({
       if (res.ok) {
         setCapacityOverride(parsed);
         setEditingCapacity(false);
+        router.refresh();
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setBatchNotice(err.error || 'Could not update weekly capacity.');
       }
+    } catch {
+      setBatchNotice('Network error while saving weekly capacity.');
     } finally {
       setSavingCapacity(false);
     }
@@ -356,7 +364,13 @@ export function DashboardOverview({
       });
       if (res.ok) {
         setTaskStatusOverrides((prev) => ({ ...prev, [task.id]: nextStatus }));
+        router.refresh();
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setBatchNotice(err.error || 'Could not update task status.');
       }
+    } catch {
+      setBatchNotice('Network error while updating task.');
     } finally {
       setTogglingTaskId(null);
     }
@@ -378,7 +392,11 @@ export function DashboardOverview({
           specialty,
         }),
       });
-      if (!res.ok) return false;
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setBatchNotice(err.error || 'Could not update teammate capacity.');
+        return false;
+      }
       const data = (await res.json().catch(() => ({}))) as {
         members?: SerializedTeamMember[];
       };
@@ -393,8 +411,10 @@ export function DashboardOverview({
           ),
         );
       }
+      router.refresh();
       return true;
     } catch {
+      setBatchNotice('Network error while updating teammate capacity.');
       return false;
     }
   }

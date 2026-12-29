@@ -99,6 +99,8 @@ export async function seedDemoWorkspaceProjects(
 
   await db.transaction(async (tx) => {
     await tx.delete(activityEvents).where(eq(activityEvents.workspaceId, workspaceId));
+    await tx.delete(workspaceNotes).where(eq(workspaceNotes.workspaceId, workspaceId));
+    await tx.delete(tasks).where(eq(tasks.workspaceId, workspaceId));
     await tx.delete(projects).where(eq(projects.workspaceId, workspaceId));
     await tx.delete(workspaceInvites).where(eq(workspaceInvites.workspaceId, workspaceId));
     await tx.delete(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId));

@@ -280,6 +280,7 @@ export function ProjectRoom({
     if (task.status === 'blocked_waiting_on_client') return;
     const nextStatus = task.status === 'done' ? 'ready_to_start' : 'done';
     setBusyAction(`task-${task.id}`);
+    setFeedback(null);
     try {
       const res = await signedFetch(`/api/tasks/${task.id}`, {
         method: 'PATCH',
@@ -292,7 +293,13 @@ export function ProjectRoom({
             t.id === task.id ? { ...t, status: nextStatus } : t,
           ),
         );
+        router.refresh();
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setFeedback(err.error || 'Could not update task status.');
       }
+    } catch {
+      setFeedback('Network error while updating task status.');
     } finally {
       setBusyAction(null);
     }
@@ -300,13 +307,21 @@ export function ProjectRoom({
 
   async function handleDeleteConfirmed() {
     setBusyAction('delete');
-    const res = await signedFetch(`/api/projects/${project.id}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) {
-      router.push('/projects');
-      router.refresh();
-    } else {
+    setFeedback(null);
+    try {
+      const res = await signedFetch(`/api/projects/${project.id}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        router.push('/projects');
+        router.refresh();
+      } else {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        setFeedback(err.error || 'Could not delete project.');
+      }
+    } catch {
+      setFeedback('Network error while deleting project.');
+    } finally {
       setBusyAction(null);
     }
   }

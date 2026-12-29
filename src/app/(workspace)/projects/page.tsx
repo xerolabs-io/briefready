@@ -83,7 +83,9 @@ async function ProjectsContent() {
 
   const cards: ProjectCardItem[] = workspaceProjects.map((project) => {
     const projectItems = items.filter((i) => i.projectId === project.id);
-    const projectLinks = links.filter((l) => l.projectId === project.id);
+    const projectLinks = links.filter(
+      (l) => l.projectId === project.id && l.linkType !== 'contract_approval',
+    );
     const activeLink = projectLinks.find((l) => l.status === 'active');
     const hasSubmittedReply = projectLinks.some((l) => l.status === 'submitted');
     const projectTasks = workspaceTasks.filter(

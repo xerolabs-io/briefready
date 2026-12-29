@@ -235,6 +235,12 @@ export async function POST(
         .limit(1);
 
       if (existingSeat && existingSeat.status === 'active') {
+        if (inviteRow.status !== 'pending' || inviteRow.expiresAt <= now) {
+          throw new InviteClaimError(
+            'This invite link has expired, been revoked, or was already claimed.',
+            409,
+          );
+        }
         return { workspaceId: inviteRow.workspaceId, alreadyMember: true };
       }
 
@@ -262,6 +268,12 @@ export async function POST(
       }
 
       if (existingSeat) {
+        if (existingSeat.role === 'owner') {
+          throw new InviteClaimError(
+            'Owner seats cannot be modified via invite.',
+            403,
+          );
+        }
         await tx
           .update(workspaceMembers)
           .set({

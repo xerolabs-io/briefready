@@ -16,18 +16,20 @@ export class RequestValidationError extends Error {
 function getAllowedHosts(request: Request): Set<string> {
   const allowed = new Set<string>();
   const rawHost = request.headers.get('host')?.trim();
-  const forwardedHost = request.headers.get('x-forwarded-host')?.trim();
 
   if (rawHost) {
     allowed.add(rawHost.split(',')[0].trim().toLowerCase());
   }
-  if (forwardedHost) {
-    allowed.add(forwardedHost.split(',')[0].trim().toLowerCase());
-  }
 
   try {
-    const siteHost = new URL(getSiteUrl()).host.toLowerCase();
-    if (siteHost) allowed.add(siteHost);
+    const resolvedSiteUrl = getSiteUrl();
+    if (
+      process.env.NODE_ENV !== 'production' ||
+      resolvedSiteUrl !== 'http://localhost:3000'
+    ) {
+      const siteHost = new URL(resolvedSiteUrl).host.toLowerCase();
+      if (siteHost) allowed.add(siteHost);
+    }
   } catch {
     // Ignore malformed explicit site URL
   }
@@ -104,17 +106,23 @@ export function enforceSameOrigin(request: Request): void {
 }
 
 export function extractClientIp(request: Request): string {
+  const vercelIp = request.headers.get('x-vercel-forwarded-for')?.trim();
+  if (vercelIp) {
+    const first = vercelIp.split(',')[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+
+  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp.slice(0, 64);
+
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp.slice(0, 64);
+
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
     const first = forwarded.split(',')[0]?.trim();
     if (first) return first.slice(0, 64);
   }
-
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp.slice(0, 64);
-
-  const cfIp = request.headers.get('cf-connecting-ip')?.trim();
-  if (cfIp) return cfIp.slice(0, 64);
 
   return '127.0.0.1';
 }

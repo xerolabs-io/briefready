@@ -238,8 +238,9 @@ export function PlansWorkspaceClient({
                       </button>
                       <button
                         type="button"
+                        disabled={inv.integrityStatus !== 'verified'}
                         onClick={() => downloadBillingInvoicePdf(inv)}
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--t-primary)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)]"
+                        className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--t-primary)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--t-on-primary)] transition-colors hover:bg-[var(--t-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>PDF</span>

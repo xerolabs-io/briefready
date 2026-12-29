@@ -18,6 +18,9 @@ export interface PrintableBillingInvoice {
 }
 
 export function downloadBillingInvoicePdf(invoice: PrintableBillingInvoice): void {
+  if (invoice.integrityStatus && invoice.integrityStatus !== 'verified') {
+    throw new Error('Cannot export PDF for an unverified billing invoice.');
+  }
   const plan = getPlanDefinition(invoice.planTier);
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const left = 52;

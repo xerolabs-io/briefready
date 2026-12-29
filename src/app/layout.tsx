@@ -95,10 +95,13 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   const clerkEnabled = hasClerkPublicConfig();
+  const isProdClerkKey = (
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? ''
+  ).startsWith('pk_live_');
   const clerkProxyUrl =
     process.env.NEXT_PUBLIC_CLERK_PROXY_URL?.trim() ||
     process.env.CLERK_PROXY_URL?.trim() ||
-    undefined;
+    (isProdClerkKey ? `${siteUrl}/__clerk` : undefined);
 
   return (
     <html

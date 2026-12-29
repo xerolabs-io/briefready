@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DocumentPaperSheet } from '@/components/project/DocumentPaperSheet';
 import {
   SignaturePadControl,
@@ -59,12 +59,22 @@ interface DocumentStudioClientProps {
   initialDoc: RoomDocument;
 }
 
+interface EditableSection extends DocumentSection {
+  _cid: string;
+  _bulletIds: string[];
+}
+
 export function DocumentStudioClient({
   project,
   items,
   initialDoc,
 }: DocumentStudioClientProps) {
   const router = useRouter();
+  const nextCidRef = useRef(0);
+  const allocCid = (prefix: string) => {
+    nextCidRef.current += 1;
+    return `${prefix}-${nextCidRef.current}`;
+  };
   const [doc, setDoc] = useState<RoomDocument>(initialDoc);
   const [activePanel, setActivePanel] = useState<StudioSectionTab>('details');
 
@@ -74,8 +84,10 @@ export function DocumentStudioClient({
   const [title, setTitle] = useState(initialDoc.title);
   const [subtitle, setSubtitle] = useState(initialDoc.subtitle ?? '');
   const [disclaimer, setDisclaimer] = useState(initialDoc.disclaimer ?? '');
-  const [sections, setSections] = useState<DocumentSection[]>(() =>
-    initialDoc.sectionsJson.map((s) => ({
+  const [sections, setSections] = useState<EditableSection[]>(() =>
+    initialDoc.sectionsJson.map((s, sIdx) => ({
+      _cid: `init-sec-${sIdx}`,
+      _bulletIds: (s.bullets ?? []).map((_, bIdx) => `init-bul-${sIdx}-${bIdx}`),
       heading: s.heading,
       body: s.body,
       bullets: s.bullets ? [...s.bullets] : [],
@@ -227,8 +239,29 @@ export function DocumentStudioClient({
     }
   }
 
+  const hasUnsavedChanges =
+    docType !== doc.docType ||
+    (title.trim() || doc.title) !== doc.title ||
+    (subtitle.trim() || null) !== (doc.subtitle ?? null) ||
+    (disclaimer.trim() || null) !== (doc.disclaimer ?? null) ||
+    JSON.stringify(getNormalizedSections() ?? doc.sectionsJson) !==
+      JSON.stringify(doc.sectionsJson) ||
+    JSON.stringify(getNormalizedDeliverables()) !==
+      JSON.stringify(doc.deliverablesJson ?? []) ||
+    JSON.stringify(getNormalizedMilestones()) !==
+      JSON.stringify(doc.milestonesJson ?? []);
+
   function handleDownloadPdf() {
     if (isExportBlocked) return;
+    if (
+      hasUnsavedChanges &&
+      (doc.signatureDataUrl || doc.clientSignatureDataUrl)
+    ) {
+      setError(
+        'Save your edits first so the exported PDF matches the signed document.',
+      );
+      return;
+    }
     downloadProjectDocumentPdf({
       docType,
       title: title.trim() || doc.title,
@@ -423,9 +456,11 @@ export function DocumentStudioClient({
               return (
                 <button
                   key={tab.id}
+                  id={`studio-tab-${tab.id}`}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-controls={`studio-panel-${tab.id}`}
                   onClick={() => setActivePanel(tab.id)}
                   className={`min-h-8 cursor-pointer rounded-[8px] px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
                     active
@@ -440,7 +475,12 @@ export function DocumentStudioClient({
           </div>
 
           {activePanel === 'details' && (
-            <div className="space-y-4">
+            <div
+              id="studio-panel-details"
+              role="tabpanel"
+              aria-labelledby="studio-tab-details"
+              className="space-y-4"
+            >
               <div>
                 <span className="mb-2 block text-[13px] font-medium text-[var(--t-text-secondary)]">
                   Document type
@@ -526,7 +566,12 @@ export function DocumentStudioClient({
           )}
 
           {activePanel === 'deliverables' && (
-            <div className="space-y-4">
+            <div
+              id="studio-panel-deliverables"
+              role="tabpanel"
+              aria-labelledby="studio-tab-deliverables"
+              className="space-y-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] text-[var(--t-text-secondary)]">
                   Checked items appear in the PDF and lock upon client sign-off.
@@ -632,7 +677,12 @@ export function DocumentStudioClient({
           )}
 
           {activePanel === 'milestones' && (
-            <div className="space-y-4">
+            <div
+              id="studio-panel-milestones"
+              role="tabpanel"
+              aria-labelledby="studio-tab-milestones"
+              className="space-y-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] text-[var(--t-text-secondary)]">
                   Clear payment triggers prevent launch-week billing disputes.
@@ -763,7 +813,12 @@ export function DocumentStudioClient({
           )}
 
           {activePanel === 'clauses' && (
-            <div className="space-y-4">
+            <div
+              id="studio-panel-clauses"
+              role="tabpanel"
+              aria-labelledby="studio-tab-clauses"
+              className="space-y-4"
+            >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[13px] text-[var(--t-text-secondary)]">
                   Edit terms, scope boundaries, and bullet lists.
@@ -775,6 +830,8 @@ export function DocumentStudioClient({
                       setSections((prev) => [
                         ...prev,
                         {
+                          _cid: allocCid('sec'),
+                          _bulletIds: [],
                           heading: 'New clause',
                           body: 'Add scope terms here.',
                           bullets: [],
@@ -792,7 +849,7 @@ export function DocumentStudioClient({
               <div className="space-y-3.5">
                 {sections.map((sec, sIdx) => (
                   <div
-                    key={sIdx}
+                    key={sec._cid}
                     className="space-y-3 rounded-[12px] border border-[var(--t-hairline)] bg-[var(--t-surface-low)] p-4"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -892,6 +949,10 @@ export function DocumentStudioClient({
                                   i === sIdx
                                     ? {
                                         ...s,
+                                        _bulletIds: [
+                                          ...s._bulletIds,
+                                          allocCid('bul'),
+                                        ],
                                         bullets: [...(s.bullets ?? []), ''],
                                       }
                                     : s,
@@ -905,7 +966,10 @@ export function DocumentStudioClient({
                         )}
                       </div>
                       {(sec.bullets ?? []).map((bullet, bIdx) => (
-                        <div key={bIdx} className="flex items-center gap-2">
+                        <div
+                          key={sec._bulletIds[bIdx] ?? `${sec._cid}-b-${bIdx}`}
+                          className="flex items-center gap-2"
+                        >
                           <input
                             type="text"
                             disabled={isScopeLocked}
@@ -931,6 +995,9 @@ export function DocumentStudioClient({
                                     i === sIdx
                                       ? {
                                           ...s,
+                                          _bulletIds: s._bulletIds.filter(
+                                            (_, bi) => bi !== bIdx,
+                                          ),
                                           bullets: (s.bullets ?? []).filter(
                                             (_, bi) => bi !== bIdx,
                                           ),
@@ -955,7 +1022,12 @@ export function DocumentStudioClient({
           )}
 
           {activePanel === 'signatures' && (
-            <div className="space-y-6">
+            <div
+              id="studio-panel-signatures"
+              role="tabpanel"
+              aria-labelledby="studio-tab-signatures"
+              className="space-y-6"
+            >
               <div>
                 <h2 className="text-[15px] font-semibold text-[var(--t-text-strong)]">
                   Freelancer counter-signature

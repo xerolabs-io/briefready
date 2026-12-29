@@ -365,7 +365,10 @@ export async function PATCH(
 
     if (targetLinkId) {
       const [ownedLink] = await db
-        .select({ id: clarificationLinks.id })
+        .select({
+          id: clarificationLinks.id,
+          linkType: clarificationLinks.linkType,
+        })
         .from(clarificationLinks)
         .where(
           and(
@@ -374,7 +377,7 @@ export async function PATCH(
           ),
         )
         .limit(1);
-      if (!ownedLink) {
+      if (!ownedLink || ownedLink.linkType === 'contract_approval') {
         return Response.json(
           { error: 'Selected clarification round not found.' },
           { status: 404 },
@@ -784,6 +787,28 @@ export async function PATCH(
     }
   }
 
+  if (parsed.data.questionAdd?.linkId) {
+    const [ownedQLink] = await db
+      .select({
+        id: clarificationLinks.id,
+        linkType: clarificationLinks.linkType,
+      })
+      .from(clarificationLinks)
+      .where(
+        and(
+          eq(clarificationLinks.id, parsed.data.questionAdd.linkId),
+          eq(clarificationLinks.projectId, id),
+        ),
+      )
+      .limit(1);
+    if (!ownedQLink || ownedQLink.linkType === 'contract_approval') {
+      return Response.json(
+        { error: 'Clarification round not found.' },
+        { status: 404 },
+      );
+    }
+  }
+
   await db.transaction(async (tx) => {
     const projectUpdates: Partial<typeof projects.$inferInsert> = {
       updatedAt: new Date(),
@@ -897,11 +922,13 @@ export async function PATCH(
     }
 
     if (parsed.data.questionAdd) {
-      const existingLinks = await tx
-        .select()
-        .from(clarificationLinks)
-        .where(eq(clarificationLinks.projectId, id))
-        .orderBy(desc(clarificationLinks.roundNumber));
+      const existingLinks = (
+        await tx
+          .select()
+          .from(clarificationLinks)
+          .where(eq(clarificationLinks.projectId, id))
+          .orderBy(desc(clarificationLinks.roundNumber))
+      ).filter((l) => l.linkType !== 'contract_approval');
 
       let targetLink = parsed.data.questionAdd.linkId
         ? existingLinks.find((l) => l.id === parsed.data.questionAdd!.linkId)
@@ -1005,11 +1032,13 @@ export async function PATCH(
     }
 
     if (parsed.data.createDraftRound) {
-      const existingLinks = await tx
-        .select()
-        .from(clarificationLinks)
-        .where(eq(clarificationLinks.projectId, id))
-        .orderBy(desc(clarificationLinks.roundNumber));
+      const existingLinks = (
+        await tx
+          .select()
+          .from(clarificationLinks)
+          .where(eq(clarificationLinks.projectId, id))
+          .orderBy(desc(clarificationLinks.roundNumber))
+      ).filter((l) => l.linkType !== 'contract_approval');
 
       const hasDraftOrActive = existingLinks.some(
         (l) => l.status === 'draft' || l.status === 'active',
@@ -1053,7 +1082,11 @@ export async function PATCH(
         .limit(1);
 
       const target = rawTarget ? decryptClarificationLinkRow(rawTarget) : null;
-      if (target && target.status === 'draft') {
+      if (
+        target &&
+        target.status === 'draft' &&
+        target.linkType !== 'contract_approval'
+      ) {
         const now = new Date();
         const activeToken = target.token || newClarificationToken();
         const qs = await tx
@@ -1061,44 +1094,46 @@ export async function PATCH(
           .from(clarificationQuestions)
           .where(eq(clarificationQuestions.linkId, target.id));
 
-        await tx
-          .update(clarificationLinks)
-          .set({
-            status: 'active',
-            token: activeToken,
-            activatedAt: now,
-            integritySig: signClarificationLink({
-              id: target.id,
-              projectId: id,
+        if (qs.length > 0) {
+          await tx
+            .update(clarificationLinks)
+            .set({
+              status: 'active',
               token: activeToken,
-              roundNumber: target.roundNumber,
-              introMessage: target.introMessage,
+              activatedAt: now,
+              integritySig: signClarificationLink({
+                id: target.id,
+                projectId: id,
+                token: activeToken,
+                roundNumber: target.roundNumber,
+                introMessage: target.introMessage,
+              }),
+              expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+            })
+            .where(eq(clarificationLinks.id, target.id));
+
+          await tx.insert(activityEvents).values({
+            id: newId(),
+            workspaceId: workspaceCtx.workspace.id,
+            projectId: id,
+            eventType: 'link_generated',
+            title: `Clarification link ready for ${existing.clientName}`,
+            detail: `${qs.length} approved question${qs.length === 1 ? '' : 's'} ready to send`,
+            createdAt: now,
+          });
+
+          const msgId = newId();
+          await tx.insert(projectMessages).values({
+            id: msgId,
+            projectId: id,
+            role: 'assistant',
+            messageKind: 'follow_up_draft',
+            ...encryptProjectMessageFields(msgId, id, {
+              content: `Approved! Your shareable client link with ${qs.length} question${qs.length === 1 ? '' : 's'} is now active. You can copy the ready-to-send message or review the Questions & Replies tab anytime.`,
             }),
-            expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
-          })
-          .where(eq(clarificationLinks.id, target.id));
-
-        await tx.insert(activityEvents).values({
-          id: newId(),
-          workspaceId: workspaceCtx.workspace.id,
-          projectId: id,
-          eventType: 'link_generated',
-          title: `Clarification link ready for ${existing.clientName}`,
-          detail: `${qs.length} approved question${qs.length === 1 ? '' : 's'} ready to send`,
-          createdAt: now,
-        });
-
-        const msgId = newId();
-        await tx.insert(projectMessages).values({
-          id: msgId,
-          projectId: id,
-          role: 'assistant',
-          messageKind: 'follow_up_draft',
-          ...encryptProjectMessageFields(msgId, id, {
-            content: `Approved! Your shareable client link with ${qs.length} question${qs.length === 1 ? '' : 's'} is now active. You can copy the ready-to-send message or review the Questions & Replies tab anytime.`,
-          }),
-          createdAt: now,
-        });
+            createdAt: now,
+          });
+        }
       }
     }
 

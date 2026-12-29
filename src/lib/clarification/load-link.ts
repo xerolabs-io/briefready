@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { getDb } from '@/db';
 import {
   clarificationLinks,
@@ -245,12 +245,39 @@ export async function loadPublicClarificationLink(
     await db
       .update(clarificationLinks)
       .set({ status: 'expired' })
-      .where(eq(clarificationLinks.id, row.id));
+      .where(
+        and(
+          eq(clarificationLinks.id, row.id),
+          eq(clarificationLinks.status, 'active'),
+        ),
+      );
     resolvedStatus = 'expired';
   }
 
   const resolvedLinkType: ClarificationLinkType =
     row.linkType === 'contract_approval' ? 'contract_approval' : 'clarification';
+
+  if (resolvedStatus === 'expired') {
+    return {
+      state: 'expired',
+      data: {
+        token: row.token,
+        linkType: resolvedLinkType,
+        roundNumber: row.roundNumber,
+        status: 'expired',
+        introMessage: '',
+        clientNote: null,
+        submittedAtIso: null,
+        expiresAtIso: row.expiresAt ? row.expiresAt.toISOString() : null,
+        projectTitle: row.projectTitle,
+        projectSummary: null,
+        clientName: row.clientName,
+        freelancerName: row.freelancerName,
+        questions: [],
+        contractDocument: null,
+      },
+    };
+  }
 
   let contractDocument: PublicContractDocument | null = null;
   if (resolvedLinkType === 'contract_approval') {

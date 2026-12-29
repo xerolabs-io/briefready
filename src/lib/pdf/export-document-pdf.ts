@@ -121,7 +121,13 @@ export function downloadProjectDocumentPdf(input: ExportDocumentPdfInput) {
   doc.setTextColor(17, 24, 39);
   doc.text(input.clientName.slice(0, 26), margin + 16, y + 38);
   doc.text(input.projectTitle.slice(0, 26), margin + maxWidth * 0.42, y + 38);
-  doc.text(formatPdfShortDate(), margin + maxWidth * 0.78, y + 38);
+  doc.text(
+    formatPdfShortDate(
+      input.clientSignature?.signedAtIso ?? input.signature?.signedAtIso,
+    ),
+    margin + maxWidth * 0.78,
+    y + 38,
+  );
 
   y += 78;
 

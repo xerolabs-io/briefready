@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { DashboardActivityItem } from '@/components/dashboard/types';
 import { getDb } from '@/db';
 import {
@@ -103,6 +103,11 @@ export async function sweepOverdueClarificationLinks(options?: {
     .where(
       and(
         eq(clarificationLinks.status, 'active'),
+        eq(clarificationLinks.linkType, 'clarification'),
+        or(
+          isNull(clarificationLinks.expiresAt),
+          gt(clarificationLinks.expiresAt, now),
+        ),
         or(
           lte(clarificationLinks.activatedAt, thresholdDate),
           and(
@@ -150,14 +155,31 @@ export async function sweepOverdueClarificationLinks(options?: {
       token: link.token,
     });
 
-    await db.transaction(async (tx) => {
-      await tx
+    const claimed = await db.transaction(async (tx) => {
+      const updated = await tx
         .update(clarificationLinks)
         .set({
           lastRemindedAt: now,
-          reminderCount: (link.reminderCount ?? 0) + 1,
+          reminderCount: sql`${clarificationLinks.reminderCount} + 1`,
         })
-        .where(eq(clarificationLinks.id, link.id));
+        .where(
+          and(
+            eq(clarificationLinks.id, link.id),
+            eq(clarificationLinks.status, 'active'),
+            eq(clarificationLinks.linkType, 'clarification'),
+            or(
+              isNull(clarificationLinks.expiresAt),
+              gt(clarificationLinks.expiresAt, now),
+            ),
+            or(
+              isNull(clarificationLinks.lastRemindedAt),
+              lte(clarificationLinks.lastRemindedAt, cooldownDate),
+            ),
+          ),
+        )
+        .returning({ id: clarificationLinks.id });
+
+      if (updated.length === 0) return false;
 
       await tx.insert(activityEvents).values({
         id: newId(),
@@ -185,9 +207,12 @@ export async function sweepOverdueClarificationLinks(options?: {
         }),
         createdAt: now,
       });
+      return true;
     });
 
-    remindedIds.push(link.id);
+    if (claimed) {
+      remindedIds.push(link.id);
+    }
   }
 
   return {

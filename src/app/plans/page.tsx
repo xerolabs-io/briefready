@@ -8,6 +8,7 @@ import { PlansSkeleton } from '@/components/skeletons/PageSkeletons';
 import { isDatabaseConfigured } from '@/db';
 import { loadWorkspaceBillingData } from '@/lib/billing/server';
 import { hasClerkPublicConfig } from '@/lib/clerk-config';
+import { canManageBilling } from '@/lib/team/rbac';
 import { getWorkspaceContext } from '@/lib/workspace';
 
 export const metadata: Metadata = {
@@ -33,10 +34,10 @@ async function PlansContent() {
   await io();
 
   const ctx = isDatabaseConfigured() ? await getWorkspaceContext() : null;
-  if (!ctx) {
+  if (!ctx || !canManageBilling(ctx.role)) {
     return (
       <PlansWorkspaceClient
-        isSignedIn={false}
+        isSignedIn={Boolean(ctx)}
         initialBilling={null}
         initialInvoices={[]}
       />

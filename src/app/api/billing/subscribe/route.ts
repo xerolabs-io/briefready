@@ -150,6 +150,24 @@ export async function POST(request: Request) {
     });
 
     const createdInvoiceRow = await db.transaction(async (tx) => {
+      const [lockedWs] = await tx
+        .select({
+          planTier: workspaces.planTier,
+          billingInterval: workspaces.billingInterval,
+        })
+        .from(workspaces)
+        .where(eq(workspaces.id, guard.ctx.workspace.id))
+        .for('update')
+        .limit(1);
+
+      if (
+        lockedWs &&
+        lockedWs.planTier === planTier &&
+        lockedWs.billingInterval === billingInterval
+      ) {
+        return null;
+      }
+
       await tx
         .update(workspaces)
         .set({
@@ -186,19 +204,36 @@ export async function POST(request: Request) {
       return inserted;
     });
 
-    const delivery = await tryDispatchInvoiceEmail({
-      invoiceNumber: createdInvoiceRow.invoiceNumber,
-      planTier,
-      billingInterval,
-      amountCents,
-      currency,
-      cardBrand: derivedCardBrand,
-      cardLast4: derivedCardLast4,
-      billingName,
-      billingEmail,
-      status: invoiceStatus,
-      createdAt: createdInvoiceRow.createdAt.toISOString(),
-    });
+    if (!createdInvoiceRow) {
+      return withRateLimitHeaders(
+        NextResponse.json(
+          { error: 'This workspace is already subscribed to the selected plan and cycle.' },
+          { status: 409 },
+        ),
+        guard.rateLimit,
+      );
+    }
+
+    const delivery =
+      guard.ctx.mode === 'demo'
+        ? {
+            dispatched: false,
+            deliveryMode: 'in_app_receipt' as const,
+            reason: 'Demo mode uses in-app receipts only.',
+          }
+        : await tryDispatchInvoiceEmail({
+            invoiceNumber: createdInvoiceRow.invoiceNumber,
+            planTier,
+            billingInterval,
+            amountCents,
+            currency,
+            cardBrand: derivedCardBrand,
+            cardLast4: derivedCardLast4,
+            billingName,
+            billingEmail,
+            status: invoiceStatus,
+            createdAt: createdInvoiceRow.createdAt.toISOString(),
+          });
 
     let finalRow = createdInvoiceRow;
     if (delivery.deliveryMode === 'email_sent') {
@@ -227,9 +262,12 @@ export async function POST(request: Request) {
     );
   } catch (error) {
     console.error('Failed to process billing subscription:', error);
-    return NextResponse.json(
-      { error: 'Unable to activate plan right now. Please try again.' },
-      { status: 500 },
+    return withRateLimitHeaders(
+      NextResponse.json(
+        { error: 'Unable to activate plan right now. Please try again.' },
+        { status: 500 },
+      ),
+      guard.rateLimit,
     );
   }
 }

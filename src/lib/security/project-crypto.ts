@@ -174,8 +174,11 @@ export function buildFieldAad(
   return `${AAD_PREFIX}|${table}|${column}|${rowId}|${scopeId}`;
 }
 
+const ENC_VALUE_RE =
+  /^enc:v1:[A-Za-z0-9_-]{16}:[A-Za-z0-9_-]{22}:[A-Za-z0-9_-]*$/;
+
 export function isEncryptedString(value: unknown): value is string {
-  return typeof value === 'string' && value.startsWith(ENC_PREFIX);
+  return typeof value === 'string' && ENC_VALUE_RE.test(value);
 }
 
 function hasEncryptedJsonMarker(value: unknown): boolean {

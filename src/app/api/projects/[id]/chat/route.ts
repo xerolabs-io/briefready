@@ -365,11 +365,13 @@ export async function POST(
       .returning();
     const assistantMsg = decryptProjectMessageRow(rawAssistantMsg);
 
-    const rawUpdatedLinks = await tx
-      .select()
-      .from(clarificationLinks)
-      .where(eq(clarificationLinks.projectId, id))
-      .orderBy(desc(clarificationLinks.roundNumber));
+    const rawUpdatedLinks = (
+      await tx
+        .select()
+        .from(clarificationLinks)
+        .where(eq(clarificationLinks.projectId, id))
+        .orderBy(desc(clarificationLinks.roundNumber))
+    ).filter((l) => l.linkType !== 'contract_approval');
 
     const refreshedLink = rawUpdatedLinks[0]
       ? decryptClarificationLinkRow(rawUpdatedLinks[0])
