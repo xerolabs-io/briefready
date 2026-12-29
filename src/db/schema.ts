@@ -333,6 +333,77 @@ export const briefItems = pgTable(
   ],
 );
 
+export interface DocumentSection {
+  heading: string;
+  body: string;
+  bullets?: string[];
+}
+
+export interface ContractDeliverable {
+  id: string;
+  title: string;
+  included: boolean;
+}
+
+export interface PaymentMilestone {
+  id: string;
+  title: string;
+  dueTrigger: string;
+  amountLabel: string;
+}
+
+export const projectDocuments = pgTable(
+  'project_documents',
+  {
+    id: uuid('id').primaryKey(),
+    workspaceId: uuid('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    docType: text('doc_type').notNull().default('agreement'),
+    title: text('title').notNull(),
+    subtitle: text('subtitle'),
+    sectionsJson: jsonb('sections_json').$type<DocumentSection[]>().notNull(),
+    deliverablesJson: jsonb('deliverables_json')
+      .$type<ContractDeliverable[]>()
+      .notNull()
+      .default([]),
+    milestonesJson: jsonb('milestones_json')
+      .$type<PaymentMilestone[]>()
+      .notNull()
+      .default([]),
+    disclaimer: text('disclaimer'),
+    signatureDataUrl: text('signature_data_url'),
+    signedByName: text('signed_by_name'),
+    signedByRole: text('signed_by_role'),
+    signedAt: timestamp('signed_at', { withTimezone: true }),
+    clientSignatureDataUrl: text('client_signature_data_url'),
+    clientSignedByName: text('client_signed_by_name'),
+    clientSignedAt: timestamp('client_signed_at', { withTimezone: true }),
+    clientApprovalToken: text('client_approval_token'),
+    isScopeLocked: boolean('is_scope_locked').notNull().default(false),
+    integritySig: text('integrity_sig'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index('project_documents_project_idx').on(
+      table.projectId,
+      table.createdAt,
+    ),
+    check(
+      'project_documents_type_check',
+      sql`${table.docType} in ('agreement', 'proposal', 'scope_summary')`,
+    ),
+  ],
+);
+
 export const LINK_TYPES = ['clarification', 'contract_approval'] as const;
 export type ClarificationLinkType = (typeof LINK_TYPES)[number];
 
@@ -344,7 +415,9 @@ export const clarificationLinks = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     linkType: text('link_type').notNull().default('clarification'),
-    documentId: uuid('document_id'),
+    documentId: uuid('document_id').references(() => projectDocuments.id, {
+      onDelete: 'set null',
+    }),
     token: text('token').notNull().unique(),
     roundNumber: integer('round_number').notNull().default(1),
     status: text('status').notNull().default('active'),
@@ -602,77 +675,6 @@ export const activityEvents = pgTable(
     check(
       'activity_events_type_check',
       sql`${table.eventType} in ('project_created', 'gaps_flagged', 'link_generated', 'link_overdue', 'client_replied', 'version_updated', 'task_unblocked', 'task_completed', 'scope_committed', 'security_key_enrolled', 'security_key_revoked')`,
-    ),
-  ],
-);
-
-export interface DocumentSection {
-  heading: string;
-  body: string;
-  bullets?: string[];
-}
-
-export interface ContractDeliverable {
-  id: string;
-  title: string;
-  included: boolean;
-}
-
-export interface PaymentMilestone {
-  id: string;
-  title: string;
-  dueTrigger: string;
-  amountLabel: string;
-}
-
-export const projectDocuments = pgTable(
-  'project_documents',
-  {
-    id: uuid('id').primaryKey(),
-    workspaceId: uuid('workspace_id')
-      .notNull()
-      .references(() => workspaces.id, { onDelete: 'cascade' }),
-    projectId: uuid('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    docType: text('doc_type').notNull().default('agreement'),
-    title: text('title').notNull(),
-    subtitle: text('subtitle'),
-    sectionsJson: jsonb('sections_json').$type<DocumentSection[]>().notNull(),
-    deliverablesJson: jsonb('deliverables_json')
-      .$type<ContractDeliverable[]>()
-      .notNull()
-      .default([]),
-    milestonesJson: jsonb('milestones_json')
-      .$type<PaymentMilestone[]>()
-      .notNull()
-      .default([]),
-    disclaimer: text('disclaimer'),
-    signatureDataUrl: text('signature_data_url'),
-    signedByName: text('signed_by_name'),
-    signedByRole: text('signed_by_role'),
-    signedAt: timestamp('signed_at', { withTimezone: true }),
-    clientSignatureDataUrl: text('client_signature_data_url'),
-    clientSignedByName: text('client_signed_by_name'),
-    clientSignedAt: timestamp('client_signed_at', { withTimezone: true }),
-    clientApprovalToken: text('client_approval_token'),
-    isScopeLocked: boolean('is_scope_locked').notNull().default(false),
-    integritySig: text('integrity_sig'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    index('project_documents_project_idx').on(
-      table.projectId,
-      table.createdAt,
-    ),
-    check(
-      'project_documents_type_check',
-      sql`${table.docType} in ('agreement', 'proposal', 'scope_summary')`,
     ),
   ],
 );
